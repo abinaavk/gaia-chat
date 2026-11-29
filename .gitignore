@@ -16,3 +16,5 @@ test-results/
 session.key
 release/
 .DS_Store
+venv/
+ollama-setup.log

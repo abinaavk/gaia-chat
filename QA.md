@@ -1,5 +1,16 @@
 # Delivery verification
 
+## One-command installation update
+
+Verified on Linux with Python 3.13, 29 November 2026:
+
+- **52 Python tests pass**, including 22 installer checks for first password setup, credential/data preservation, virtual environment reuse, missing pip/ensurepip fallback, rejecting system Python as a virtual environment, active-port protection, immediate restart with TCP TIME_WAIT, local-only Ollama startup, child cleanup, model reuse/downloads, cloud-only model lists, streamed pull failures, RAM/disk preflight, and startup errors.
+- **Fresh setup and immediate rerun pass through an actual terminal and production Waitress.** The fresh copy started without a virtual environment or password. `install.py` created the environment, bootstrapped pip on a Python distribution without ensurepip, installed dependencies, accepted a hidden password, and passed live HTTP checks for session readiness, sign-in, chats, bundled frontend, and PWA manifest. The rerun preserved the password hash, authentication version, and session key; the starter model was requested once. Both launches worked with a current directory outside the checkout and stopped cleanly with Ctrl+C.
+- The installation smoke check used an isolated data directory and a simulated Ollama HTTP daemon. Real Ollama installation, model weights, inference, GPU performance, native macOS/Windows setup, and the user's existing service were not exercised. The existing frontend and bundled assets were unchanged by this installer update; earlier browser verification below remains the UI record.
+- Python syntax, absence of f-strings in new Python code, CLI help, and patch whitespace checks pass. The README and `INSTALL.md` describe the tested setup path, options, prerequisites, existing data/service handling, updates, and known limits.
+
+## Original application delivery
+
 Verified on Linux with Python 3.13, Node 24, and Chromium, 29 November 2026.
 
 - **30 Python tests pass.** Includes whole-turn context trimming, oversized-turn rejection, Unicode/image estimation, device-fit scoring, authentication and cookie flags, persistent login limiting, password rotation, same-origin write guards, explicit HTTPS proxy trust, branch preservation, real NDJSON framing, image resizing/storage, additive export/import, malformed/cyclic import rejection, active-chat guards, disk preflight, and TCP cancellation for generation and pulls.

@@ -1,4 +1,5 @@
 [
+  {"name":"qwen2.5:0.5b","title":"Qwen 2.5 Starter","params":"0.5B","params_b":0.5,"size_gb":0.398,"tags":["general"],"min_ram_gb":1.5,"min_vram_gb":1.2,"description":"A small text-only starter for a quick first conversation on modest devices."},
   {"name":"llama3.2:3b","title":"Llama 3.2","params":"3B","params_b":3,"size_gb":2.0,"tags":["general"],"min_ram_gb":4,"min_vram_gb":3.5,"description":"A nimble everyday companion for writing, ideas, and questions."},
   {"name":"qwen2.5:7b","title":"Qwen 2.5","params":"7B","params_b":7,"size_gb":4.7,"tags":["general","code"],"min_ram_gb":7,"min_vram_gb":6,"description":"A versatile multilingual model with a knack for structured tasks."},
   {"name":"qwen2.5-coder:7b","title":"Qwen 2.5 Coder","params":"7B","params_b":7,"size_gb":4.7,"tags":["code"],"min_ram_gb":7,"min_vram_gb":6,"description":"Explore code, untangle bugs, and build something useful."},

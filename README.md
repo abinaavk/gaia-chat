@@ -10,68 +10,36 @@ The screenshot uses simulated model responses from the browser test harness. See
 
 ## Quick start
 
-Requires Python 3.11+ and [Ollama](https://ollama.com/download). Node 20.19+ is only needed to rebuild or develop the frontend. This repository includes the built `dist/` directory, so a fresh clone runs without Node. You need enough disk space and memory for your chosen local model; Gaia's Model library provides an estimated fit rating.
-
-Get the code with Git:
+Install [Python 3.11+](https://www.python.org/downloads/), get this repository, and run **one setup command**:
 
 ```sh
 git clone https://github.com/abinaavk/gaia-chat.git
 cd gaia-chat
+python3 install.py
 ```
 
-Or use **Code → Download ZIP** on GitHub, extract the archive, and open a terminal in the extracted folder. Then:
+On Windows use `py -3 install.py`. A GitHub ZIP download works too: extract it, open a terminal in that folder, and run the same command. Node and Gunicorn are unnecessary; the built frontend is included.
 
-1. Install Ollama and start it. Most desktop installs start it automatically; on a server run:
+The command creates a virtual environment (or reuses `.venv` / `venv`), installs Python requirements, asks for a password only on first setup, prepares Ollama and a local model, and starts Gaia through production Waitress. It prints **Gaia is ready: http://127.0.0.1:8080** only after an HTTP readiness check. Sign in and choose an installed model to chat. Stop with Ctrl+C; run the same command again to restart. Your password and conversations are preserved.
 
-   ```sh
-   ollama serve
-   ```
+- **Linux:** if Ollama is missing, setup runs its [official installer](https://docs.ollama.com/linux), which may request sudo. If Python cannot create a virtual environment, install your distribution's `python3-venv` package first.
+- **macOS / Windows:** install [Ollama](https://ollama.com/download) once before running setup. The command reuses the running app, or starts `ollama serve` when its CLI is available.
+- **Models:** keeps existing local models; on an empty installation it downloads [Qwen 2.5 0.5B](https://ollama.com/library/qwen2.5:0.5b), about 398 MB. It is a modest text-only starter suitable for smaller devices; choose a larger model later if your device fits. Initial dependency, Ollama, and model downloads require internet access. Conversations use your local model.
+- **Password:** at least 12 characters, entered twice in the terminal with input hidden. No default password is created.
 
-   Leave it running in a separate terminal. If Ollama is already running, do not start another copy. Use downloaded local models for private local inference; [Ollama's official quickstart](https://docs.ollama.com/quickstart) covers installation and local operation.
+Already running a service or using a custom data directory? Follow [the installation guide](INSTALL.md#existing-installations-and-chatservice) first so setup uses the existing environment and `GAIA_DATA`. Do not launch a second instance on its port.
 
-2. Install a model (or use Gaia’s Model library after signing in):
-
-   ```sh
-   ollama pull llama3.2:3b
-   ```
-
-3. In the Gaia directory, create a virtual environment and install Python dependencies:
-
-   ```sh
-   python3 -m venv .venv
-   source .venv/bin/activate
-   python -m pip install -r requirements.txt
-   ```
-
-   On Windows Command Prompt instead:
-
-   ```bat
-   py -3 -m venv .venv
-   .venv\Scripts\activate.bat
-   python -m pip install -r requirements.txt
-   ```
-
-   On Debian/Ubuntu, install `python3-venv` if creating the environment reports that `ensurepip` is unavailable. `requirements.txt` allows compatible dependency updates; `requirements.lock.txt` records the exact Python versions used for delivery verification.
-
-4. Set your password, then start the app:
-
-   ```sh
-   python auth.py set-password
-   python app.py
-   ```
-
-5. Open **http://127.0.0.1:8080**. Sign in, select an installed model, and start a conversation.
-
-The password must contain at least 12 characters. It is entered only in your terminal and stored as a hash. Stop Gaia with Ctrl+C; run `python app.py` in the activated environment to start it again. Conversations remain in `data/` between restarts.
-
-If `dist/` is absent or you changed the frontend, build it once before starting:
+Useful options (full details in [INSTALL.md](INSTALL.md)):
 
 ```sh
-npm ci
-npm run build
+python3 install.py --model llama3.2:3b
+python3 install.py --skip-ollama
+python3 install.py --no-start
 ```
 
-Waitress serves Flask and the built frontend together. **Node is not part of the running app.**
+`--skip-ollama` starts Gaia without setting up models; chatting requires starting Ollama and installing a model later. `--no-start` prepares setup and exits. Reruns resume interrupted model downloads through Ollama's cache. A locally started Ollama child stops with this command; an existing Ollama app or system service stays running.
+
+Manual setup, background services, SSH access, updates, and recovery: **[Installation guide](INSTALL.md)**.
 
 ## Server startup and existing Gunicorn services
 
@@ -118,7 +86,7 @@ server import error.
 ## First conversation
 
 1. Sign in with the password you set in the terminal.
-2. Select `llama3.2:3b` in the composer's model picker. If no model is listed, open **Model library → Discover**, choose a model that fits your device, and install it.
+2. Select `qwen2.5:0.5b` (or your existing local model) in the composer's model picker. If no model is listed, open **Model library → Discover**, choose a model that fits your device, and install it.
 3. Try a prompt such as “Explain how solar panels work in three short paragraphs.” Responses stream into the conversation; use **Stop** to end generation.
 4. Use the sidebar to revisit the chat. To attach an image, first install and select a vision model; the composer shows a hint when the selected model does not support images.
 
@@ -200,12 +168,10 @@ For a Git checkout with no local source edits:
 
 ```sh
 git pull --ff-only
-source .venv/bin/activate
-python -m pip install -r requirements.txt
-python app.py
+python3 install.py
 ```
 
-On Windows, use `.venv\Scripts\activate.bat` in place of `source`. The committed `dist/` supplies the matching frontend. If you change frontend source, run `npm ci` and `npm run build` before starting Gaia. Keep your data backup when updating: automatic schema migrations across future releases are not guaranteed.
+On Windows, use `py -3 install.py`. For a background service, see [the update instructions](INSTALL.md#updates-and-backups). The committed `dist/` supplies the matching frontend. If you change frontend source, run `npm ci` and `npm run build` before starting Gaia. Keep your data backup when updating: automatic schema migrations across future releases are not guaranteed.
 
 ## Troubleshooting
 
@@ -215,8 +181,8 @@ On Windows, use `.venv\Scripts\activate.bat` in place of `source`. The committed
 | `Failed to find attribute 'app' in 'app'` | Replace `app:app` with `'app:create_app()'`, or use `python app.py` for Waitress. See [server startup](#server-startup-and-existing-gunicorn-services). |
 | Gunicorn reports a read-only `~/.gunicorn` directory | Add `--no-control-socket` with Gunicorn 25.1+, or use `python app.py`. Gaia's persistent `GAIA_DATA` directory must still be writable. |
 | Streaming or Stop intermittently returns job not found | Use one server process. With Gunicorn, use `--workers 1 --worker-class gthread --threads 12`; jobs belong to the process that created them. |
-| Python reports a missing package | Activate `.venv` and run `python -m pip install -r requirements.txt` in the repository directory. |
-| No models appear, or Ollama cannot be reached | Start the Ollama app/service, run `ollama list`, and install a model with `ollama pull llama3.2:3b`. Gaia's default server address is `http://127.0.0.1:11434`. |
+| Python reports a missing package | Rerun `python3 install.py`; it uses the environment Python explicitly and installs requirements. Use `--venv venv` for an existing service environment. |
+| No models appear, or Ollama cannot be reached | Rerun `python3 install.py` to check Ollama and install a small starter if needed, or use Model library. Windows/macOS need a one-time Ollama installation. Gaia's default server address is `http://127.0.0.1:11434`. |
 | `ollama serve` says the address is in use | Ollama may already be running. Check `ollama list` before starting a second server. |
 | Gaia says its frontend is missing | Restore the repository's `dist/` directory, or use Node 20.19+ to run `npm ci` followed by `npm run build`. |
 | Port 8080 is in use | Stop the other service, or set `GAIA_PORT` to an unused port before starting Gaia. On macOS/Linux: `GAIA_PORT=8081 python app.py`. On Windows Command Prompt: `set GAIA_PORT=8081`, then `python app.py`. |
