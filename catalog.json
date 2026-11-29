@@ -1,0 +1,9 @@
+[
+  {"name":"llama3.2:3b","title":"Llama 3.2","params":"3B","params_b":3,"size_gb":2.0,"tags":["general"],"min_ram_gb":4,"min_vram_gb":3.5,"description":"A nimble everyday companion for writing, ideas, and questions."},
+  {"name":"qwen2.5:7b","title":"Qwen 2.5","params":"7B","params_b":7,"size_gb":4.7,"tags":["general","code"],"min_ram_gb":7,"min_vram_gb":6,"description":"A versatile multilingual model with a knack for structured tasks."},
+  {"name":"qwen2.5-coder:7b","title":"Qwen 2.5 Coder","params":"7B","params_b":7,"size_gb":4.7,"tags":["code"],"min_ram_gb":7,"min_vram_gb":6,"description":"Explore code, untangle bugs, and build something useful."},
+  {"name":"gemma3:4b","title":"Gemma 3","params":"4B","params_b":4,"size_gb":3.3,"tags":["vision","general"],"min_ram_gb":6,"min_vram_gb":5,"description":"A compact visual thinker for images and everyday conversation."},
+  {"name":"deepseek-r1:8b","title":"DeepSeek R1","params":"8B","params_b":8,"size_gb":5.2,"tags":["reasoning"],"min_ram_gb":8,"min_vram_gb":7,"description":"Take a little more time with math, logic, and complex questions."},
+  {"name":"gemma3:12b","title":"Gemma 3","params":"12B","params_b":12,"size_gb":8.1,"tags":["vision","general"],"min_ram_gb":12,"min_vram_gb":10,"description":"Richer visual understanding for machines with more room."},
+  {"name":"qwen2.5:32b","title":"Qwen 2.5","params":"32B","params_b":32,"size_gb":20,"tags":["general","code"],"min_ram_gb":28,"min_vram_gb":24,"description":"A capable large model for well-equipped workstations."}
+]

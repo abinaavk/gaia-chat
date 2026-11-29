@@ -1,0 +1,243 @@
+import React, { useEffect, useRef, useState, useCallback, lazy, Suspense } from 'react';
+import { createRoot } from 'react-dom/client';
+import { AnimatePresence, motion, MotionConfig } from 'framer-motion';
+import { ArrowUp, ArrowRight, Plus, Search, PanelLeftClose, PanelLeftOpen, X, ChevronDown, ChevronRight, Check, Copy, Pencil, Trash2, RotateCcw, Square, Paperclip, SlidersHorizontal, Cpu, HardDrive, Download, Pause, Play, Sun, Moon, Monitor, LogOut, ShieldCheck, Sparkles, Code2, PenLine, Lightbulb, MessageCircle, Leaf, LockKeyhole, Loader2, AlertCircle, Upload, MoreHorizontal, ExternalLink, Menu, CornerDownLeft, ImagePlus, CheckCircle2, ArrowLeft, Command } from 'lucide-react';
+import { api, post, patch, stream, shrink } from './api';
+import './style.css';
+
+const RichText = lazy(() => import('./Markdown'));
+function Markdown({ text }) { return <Suspense fallback={<p style={{ whiteSpace: 'pre-wrap' }}>{text}</p>}><RichText text={text}/></Suspense>; }
+
+const cn = (...xs) => xs.filter(Boolean).join(' ');
+const fmt = n => n >= 1000 ? (n / 1000).toFixed(n >= 10000 ? 0 : 1) + 'k' : String(n || 0);
+const gb = n => (n / 1e9).toFixed(1) + ' GB';
+const nameOf = n => n ? n.split(':')[0].replaceAll('-', ' ') : 'Choose a model';
+const defaults = { system: '', temp: .7, num_ctx: 8192 };
+const prompts = [
+  { icon: PenLine, label: 'Find the right words', text: 'Help me write something', prompt: 'Help me turn an idea into a clear, thoughtful piece of writing. Start by asking what I have in mind.' },
+  { icon: Lightbulb, label: 'Follow a little curiosity', text: 'Explain something new', prompt: 'Teach me something fascinating about the natural world. Make it easy to understand.' },
+  { icon: Code2, label: 'Make something work', text: 'Think through some code', prompt: 'I want help with a coding project. Ask me about what I am building and where I am stuck.' },
+  { icon: Sparkles, label: 'See where an idea goes', text: 'Explore a possibility', prompt: 'Be my brainstorming partner. Help me explore an idea from a few unexpected angles.' },
+];
+
+function Mark({ small = false }) {
+  return <svg aria-hidden="true" className={cn('mark', small && 'small')} viewBox="0 0 64 64" fill="none"><g stroke="currentColor" strokeWidth="2.7" strokeLinecap="round"><path d="M32 7v50M7 32h50M14 14l36 36M14 50l36-36M22 9l20 46M9 22l46 20M9 42l46-20M22 55L42 9"/></g><circle cx="32" cy="32" r="8" fill="var(--bg)" stroke="currentColor" strokeWidth="2.7"/></svg>;
+}
+function IconBtn({ label, children, className, ...p }) { return <button type="button" className={cn('icon-btn', className)} title={label} aria-label={label} {...p}>{children}</button>; }
+function Dialog({ title, children, onClose, wide = false, popover = false }) {
+  const ref = useRef();
+  useEffect(() => {
+    const old = document.activeElement;
+    ref.current?.querySelector('input,textarea,button,select')?.focus();
+    const key = e => {
+      if (e.key === 'Escape') onClose();
+      if (e.key === 'Tab') {
+        const els = [...ref.current.querySelectorAll('button,input,textarea,select,a[href]')].filter(a => !a.disabled && a.offsetParent !== null);
+        if (e.shiftKey && document.activeElement === els[0]) { e.preventDefault(); els.at(-1)?.focus(); }
+        else if (!e.shiftKey && document.activeElement === els.at(-1)) { e.preventDefault(); els[0]?.focus(); }
+      }
+    };
+    document.addEventListener('keydown', key);
+    return () => { document.removeEventListener('keydown', key); old?.focus(); };
+  }, [onClose]);
+  return <div className={cn("modal-backdrop", popover && "popover-backdrop")} onMouseDown={e => e.target === e.currentTarget && onClose()}><motion.section initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} className={cn('dialog', wide && 'wide', popover && 'popover')} ref={ref} role="dialog" aria-modal="true" aria-label={title}><div className="dialog-head"><h2>{title}</h2><IconBtn label="Close dialog" onClick={onClose}><X size={18}/></IconBtn></div>{children}</motion.section></div>;
+}
+function Login({ configured, onLogin, offline }) {
+  const [pw, setPw] = useState(''), [busy, setBusy] = useState(false), [err, setErr] = useState('');
+  const submit = async e => { e.preventDefault(); setBusy(true); setErr(''); try { await post('/login', { password: pw }); onLogin(); } catch (e) { setErr(e.message); } finally { setBusy(false); } };
+  return <main className="login"><div className="login-brand"><Mark/><span>gaia<span className="brand-dot">.</span></span></div><div className="login-card"><div className="eyebrow"><LockKeyhole size={13}/> A SPACE THAT’S ONLY YOURS</div><h1>Welcome to<br/>your own corner.</h1><p>Good conversations start with a little privacy.<br/>Your models. Your device. Your ideas.</p>{offline ? <div className="setup-note"><h3>Your workspace is offline</h3><p>Reconnect to your Gaia server to sign in and continue your conversations.</p><button className="btn" onClick={() => location.reload()}>Try again <RotateCcw size={15}/></button></div> : configured ? <form onSubmit={submit}><label htmlFor="password">Workspace password</label><input id="password" type="password" autoComplete="current-password" placeholder="Enter your password" value={pw} onChange={e => setPw(e.target.value)} required autoFocus maxLength={1024}/>{err && <p role="alert" className="form-error">{err}</p>}<button className="btn primary" disabled={busy}>{busy ? <Loader2 className="spin" size={17}/> : <>Enter your workspace <ArrowRight size={17}/></>}</button></form> : <div className="setup-note"><h3>Make yourself at home</h3><p>Set your password in the server’s terminal, then refresh this page.</p><code>python auth.py set-password</code><button className="btn" onClick={() => location.reload()}>I’ve set my password <ArrowRight size={16}/></button></div>}<div className="login-footer"><ShieldCheck size={15}/> Private by design. Always local.</div></div><div className="login-bottom">A little space for big ideas.</div></main>;
+}
+
+function App() {
+  // Keep session state separate from chat state: signing out must immediately
+  // remove private content even when a request is still returning.
+  const [auth, setAuth] = useState(null), [configured, setConfigured] = useState(false), [sessionErr, setSessionErr] = useState(false);
+  const [cs, setCs] = useState([]), [chat, setChat] = useState(null), [page, setPage] = useState('chat');
+  const [models, setModels] = useState([]), [model, setModel] = useState(''), [vision, setVision] = useState(false), [modelErr, setModelErr] = useState(''), [modelLoad, setModelLoad] = useState(true);
+  const [side, setSide] = useState(innerWidth >= 900), [search, setSearch] = useState(false), [query, setQuery] = useState(''), [results, setResults] = useState([]);
+  const [prefs, setPrefs] = useState(false), [opts, setOpts] = useState(defaults), [text, setText] = useState(''), [images, setImages] = useState([]), [drag, setDrag] = useState(false);
+  const [busy, setBusy] = useState(false), [job, setJob] = useState(null), [loading, setLoading] = useState(false), [thinking, setThinking] = useState(false);
+  const [toast, setToast] = useState(null), [confirm, setConfirm] = useState(null), [rename, setRename] = useState(null), [edit, setEdit] = useState(null);
+  const [pick, setPick] = useState(false), [theme, setTheme] = useState(localStorage.getItem('gaia-theme') || 'system'), [menu, setMenu] = useState(false), [install, setInstall] = useState(null);
+  const input = useRef(), file = useRef(), bottom = useRef(), pane = useRef(), near = useRef(true), active = useRef(null), liveJob = useRef(null), importFile = useRef();
+  const notify = useCallback((msg, kind = 'error') => setToast({ msg, kind, id: Date.now() }), []);
+  useEffect(() => { if (!toast) return; const t = setTimeout(() => setToast(null), 6500); return () => clearTimeout(t); }, [toast]);
+  useEffect(() => {
+    const media = matchMedia('(prefers-color-scheme: dark)');
+    const apply = () => { const dark = theme === 'dark' || theme === 'system' && media.matches; document.documentElement.dataset.theme = dark ? 'dark' : 'light'; document.querySelector('meta[name="theme-color"]').content = dark ? '#232421' : '#f8f7f3'; };
+    apply(); media.addEventListener('change', apply); localStorage.setItem('gaia-theme', theme);
+    return () => media.removeEventListener('change', apply);
+  }, [theme]);
+  useEffect(() => {
+    api('/session').then(v => { setAuth(v.authenticated); setConfigured(v.configured); }).catch(e => { setAuth(false); setSessionErr(true); notify(e.message); });
+    const out = () => { setAuth(false); setCs([]); setChat(null); };
+    const ins = e => { e.preventDefault(); setInstall(e); };
+    window.addEventListener('gaia:unauthorized', out); window.addEventListener('beforeinstallprompt', ins);
+    if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
+    return () => { window.removeEventListener('gaia:unauthorized', out); window.removeEventListener('beforeinstallprompt', ins); };
+  }, [notify]);
+  const list = useCallback(async () => { try { setCs(await api('/chats')); } catch (e) { notify(e.message); } }, [notify]);
+  const loadModels = useCallback(async () => {
+    setModelLoad(true);
+    try { const ms = await api('/models'); setModels(ms); setModelErr(''); setModel(old => ms.some(m => m.name === old) ? old : ms[0]?.name || ''); }
+    catch (e) { setModelErr(e.message); }
+    finally { setModelLoad(false); }
+  }, []);
+  useEffect(() => { if (auth) { list(); loadModels(); } }, [auth, list, loadModels]);
+  useEffect(() => {
+    setVision(false); let cancelled = false;
+    if (model) api('/models/show?name=' + encodeURIComponent(model)).then(v => { if (!cancelled) setVision(v.capabilities?.includes('vision')); }).catch(() => {});
+    return () => { cancelled = true; };
+  }, [model]);
+  useEffect(() => { if (near.current) bottom.current?.scrollIntoView({ behavior: 'smooth' }); }, [chat?.messages?.at(-1)?.content, thinking]);
+  useEffect(() => { if (input.current) { input.current.style.height = 'auto'; input.current.style.height = Math.min(input.current.scrollHeight, 190) + 'px'; } }, [text, edit]);
+  const fresh = useCallback(() => {
+    active.current = null; setChat(null); setText(''); setImages([]); setEdit(null); setOpts(defaults); setPage('chat'); setPick(false); setPrefs(false); if (innerWidth < 900) setSide(false); setTimeout(() => input.current?.focus(), 30);
+  }, []);
+  useEffect(() => {
+    const key = e => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); setSearch(true); } if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'o') { e.preventDefault(); if (!liveJob.current) fresh(); } if (e.key === 'Escape') { setPick(false); setMenu(false); } };
+    window.addEventListener('keydown', key); return () => window.removeEventListener('keydown', key);
+  }, [fresh]);
+  useEffect(() => { if (!search) return; let ok = true; const t = setTimeout(() => api('/chats?q=' + encodeURIComponent(query)).then(v => ok && setResults(v)).catch(e => notify(e.message)), 180); return () => { ok = false; clearTimeout(t); }; }, [query, search, cs, notify]);
+  const open = async id => {
+    if (busy) return;
+    active.current = id; setPage('chat'); setLoading(true); setEdit(null); setText(''); setImages([]); if (innerWidth < 900) setSide(false);
+    try { const c = await api('/chats/' + id); if (active.current !== id) return; setChat(c); setOpts({ system: c.system, temp: c.temp, num_ctx: c.num_ctx }); setModel(c.model || models[0]?.name || ''); near.current = true; setTimeout(() => bottom.current?.scrollIntoView(), 50); }
+    catch (e) { notify(e.message); } finally { setLoading(false); }
+  };
+  // Capability checks happen in both layers. The UI helps the user choose;
+  // Flask still rejects unsupported images if a request bypasses this control.
+  const addFiles = async fs => {
+    if (!vision) { notify('Choose a vision model to attach images.'); return; }
+    if (images.length + fs.length > 4) { notify('You can attach up to four images per message.'); return; }
+    try { const ims = await Promise.all([...fs].map(shrink)); setImages(old => [...old, ...ims].slice(0, 4)); } catch (e) { notify(e.message); }
+  };
+  const saveOpts = async val => { try { if (chat) { const c = await patch('/chats/' + chat.id, val); setChat(c); } setOpts(val); setPrefs(false); } catch (e) { notify(e.message); } };
+  const choose = async n => {
+    try { if (chat) { const c = await patch('/chats/' + chat.id, { model: n }); setChat(c); } setModel(n); setPick(false); if (n !== model) setImages([]); }
+    catch (e) { notify(e.message); }
+  };
+  // The worker owns inference, while this reader only paints tokens. Stop
+  // calls the cancellation route so closing a UI stream is not the only signal.
+  const send = async (e, regen = null) => {
+    e?.preventDefault(); if (busy || (!text.trim() && !images.length && !regen)) return;
+    if (!model || !models.some(m => m.name === model)) { notify('Install and select a model to start chatting.'); return; }
+    setBusy(true); near.current = true; let cid = chat?.id, id;
+    try {
+      if (!cid) { const c = await post('/chats', { model }); cid = c.id; await patch('/chats/' + cid, opts); active.current = cid; }
+      // Parent identifiers express a branch; no earlier turn is overwritten.
+      const payload = regen ? { regenerate: regen } : { content: text, images: images.map(({ name, data }) => ({ name, data })), ...(edit ? { parent_id: edit.parent_id } : {}) };
+      const res = await post('/chats/' + cid + '/generate', payload); id = res.job; liveJob.current = id; setJob(id); setThinking(true); setText(''); setImages([]); setEdit(null);
+      const c = await api('/chats/' + cid); setChat({ ...c, messages: c.messages.map((m, i) => i === c.messages.length - 1 ? { ...m, content: '' } : m) }); await list();
+      await stream(id, v => {
+        if (v.type === 'token') { setThinking(false); setChat(c => c && ({ ...c, messages: c.messages.map((m, i) => i === c.messages.length - 1 ? { ...m, content: m.content + v.content } : m) })); }
+        if (v.type === 'error') notify(v.error);
+        if (v.type === 'done') setThinking(false);
+      });
+    } catch (e) { notify(e.message); if (id) await post('/jobs/' + id + '/cancel').catch(() => {}); }
+    finally {
+      if (cid) { try { setChat(await api('/chats/' + cid)); await list(); } catch {} }
+      liveJob.current = null; setJob(null); setBusy(false); setThinking(false); input.current?.focus();
+    }
+  };
+  const stop = async () => { if (job) { try { await post('/jobs/' + job + '/cancel'); } catch (e) { notify(e.message); } } };
+  const copy = async s => { try { await navigator.clipboard.writeText(s); notify('Copied to clipboard', 'success'); } catch { notify('Clipboard access is unavailable in this browser.'); } };
+  const branch = async id => { try { const c = await patch('/chats/' + chat.id, { leaf: id }); setChat(c); } catch (e) { notify(e.message); } };
+  const editMsg = async m => {
+    const ims = await Promise.all(m.attachments.map(async a => { const r = await fetch('/api/attachments/' + a.id); return shrink(new File([await r.blob()], a.name, { type: a.mime })); })).catch(e => { notify(e.message); return []; });
+    setEdit(m); setText(m.content); setImages(ims); input.current?.focus();
+  };
+  // Exports are fetched with the authenticated API rather than navigating
+  // away, so errors remain visible and no private blob URL is kept afterward.
+  const exportAll = async () => { try { const v = await api('/export'); const url = URL.createObjectURL(new Blob([JSON.stringify(v, null, 2)], { type: 'application/json' })); const a = document.createElement('a'); a.href = url; a.download = 'gaia-chats.json'; a.click(); URL.revokeObjectURL(url); setMenu(false); } catch (e) { notify(e.message); } };
+  const importAll = async f => { if (!f) return; try { if (f.size > 32 * 1024 * 1024) throw new Error('Import files must be under 32 MB.'); const v = await post('/import', JSON.parse(await f.text())); notify(v.imported + ' conversations imported', 'success'); list(); } catch (e) { notify(e.message); } };
+  const logout = async () => { try { await post('/logout'); setAuth(false); setChat(null); setCs([]); } catch (e) { notify(e.message); } };
+  const closeSearch = useCallback(() => setSearch(false), []), closePrefs = useCallback(() => setPrefs(false), []);
+  let prevGroup = '';
+  const group = ts => { const d = new Date(ts * 1000), today = new Date(); const start = new Date(today.getFullYear(), today.getMonth(), today.getDate()).getTime(); return d >= start ? 'Today' : d >= start - 86400000 ? 'Yesterday' : d >= start - 7 * 86400000 ? 'Previous 7 days' : 'Earlier'; };
+  const used = chat?.used_tokens || 0, win = opts.num_ctx, estimate = used + Math.ceil(new TextEncoder().encode(text).length / 4) + images.length * 1024;
+  if (auth === null) return <div className="boot"><Mark/><span>Making a little space…</span></div>;
+  if (!auth) return <><Login configured={configured} onLogin={() => setAuth(true)} offline={sessionErr}/>{toast && <Toast toast={toast} onClose={() => setToast(null)}/>}</>;
+  return <MotionConfig reducedMotion="user"><div className="app">
+    {side && <div className="mobile-scrim" onClick={() => setSide(false)}/>}
+    <aside className={cn('sidebar', side && 'open')} aria-label="Sidebar" inert={!side ? true : undefined}>
+      <div className="sidebar-brand"><button className="brand" onClick={() => !busy && fresh()}><Mark small/><span>gaia<span className="brand-dot">.</span></span></button><IconBtn label="Close sidebar" onClick={() => setSide(false)}><PanelLeftClose size={18}/></IconBtn></div>
+      <button aria-keyshortcuts="Control+Shift+O Meta+Shift+O" className="new-chat" onClick={fresh} disabled={busy}><Plus size={18}/><span>New conversation</span><kbd>Ctrl ⇧ O</kbd></button>
+      <button aria-keyshortcuts="Control+K Meta+K" className="search-btn" onClick={() => setSearch(true)}><Search size={17}/><span>Search conversations</span><kbd>Ctrl K</kbd></button>
+      <div className="chat-nav"><div className="nav-label">YOUR CONVERSATIONS</div>{cs.length === 0 ? <div className="sidebar-empty"><MessageCircle size={21}/><p>Your next idea starts here.</p><span>Conversations will appear<br/>as you make them.</span></div> : <nav>{cs.map(c => { const g = group(c.updated), head = g !== prevGroup; prevGroup = g; return <React.Fragment key={c.id}>{head && <div className="date-label">{g}</div>}<div className={cn('chat-link', chat?.id === c.id && page === 'chat' && 'selected')}><button disabled={busy} onClick={() => open(c.id)} title={c.title}><MessageCircle size={14}/><span>{c.title}</span></button><div className="chat-tools"><IconBtn label={'Rename ' + c.title} disabled={busy} onClick={() => setRename(c)}><Pencil size={13}/></IconBtn><IconBtn label={'Delete ' + c.title} disabled={busy} onClick={() => setConfirm({ title: 'Delete this conversation?', text: 'This will remove “' + c.title + '” and all its branches and attachments.', action: async () => { await api('/chats/' + c.id, { method: 'DELETE' }); if (chat?.id === c.id) fresh(); list(); } })}><Trash2 size={13}/></IconBtn></div></div></React.Fragment>; })}</nav>}</div>
+      <div className="sidebar-bottom"><button className={cn('models-nav', page === 'models' && 'selected')} onClick={() => { setPage('models'); if (innerWidth < 900) setSide(false); }}><Cpu size={18}/><span>Model library</span><span className="count">{models.length}</span></button><div className="local-card"><span className={cn('status-dot', modelErr && 'offline')}/><div><strong>{modelErr ? 'Ollama disconnected' : 'Everything stays local'}</strong><span>{modelErr ? 'Open library to reconnect' : 'A private space, powered by you'}</span></div><ShieldCheck size={16}/></div>
+      <div className="account"><div className="avatar"><Leaf size={16}/></div><div><strong>Personal workspace</strong><span>Just you & your ideas</span></div><div className="account-menu-wrap"><IconBtn label="Workspace menu" onClick={() => setMenu(!menu)} aria-expanded={menu}><MoreHorizontal size={18}/></IconBtn>{menu && <><div className="dismiss" onClick={() => setMenu(false)}/><div className="workspace-menu"><div className="menu-title">Appearance</div><div className="themes">{[['light', Sun], ['dark', Moon], ['system', Monitor]].map(([n, I]) => <button className={theme === n ? 'on' : ''} key={n} onClick={() => setTheme(n)} aria-label={n + ' theme'} title={n + ' theme'}><I size={16}/></button>)}</div><button onClick={exportAll}><Download size={15}/> Export conversations</button><button onClick={() => { importFile.current.click(); setMenu(false); }}><Upload size={15}/> Import conversations</button>{install && <button onClick={async () => { await install.prompt(); setInstall(null); }}><Download size={15}/> Install Gaia app</button>}<div className="menu-rule"/><button onClick={logout}><LogOut size={15}/> Sign out</button></div></>}</div></div></div>
+    </aside>
+    <input hidden ref={importFile} type="file" accept="application/json,.json" onChange={e => { importAll(e.target.files[0]); e.target.value = ''; }}/>
+    <div className="main-shell"><header className="topbar"><div className="topbar-left">{!side && <IconBtn label="Open sidebar" onClick={() => setSide(true)}><PanelLeftOpen size={19}/></IconBtn>}<span className="top-title">{page === 'models' ? 'Model library' : chat?.title || 'New conversation'}</span>{chat && page === 'chat' && <IconBtn label="Rename conversation" disabled={busy} onClick={() => setRename(chat)}><Pencil size={13}/></IconBtn>}</div><span className="private-pill"><span className="status-dot"/> Private workspace</span></header>
+    {page === 'models' ? <Models models={models} refresh={loadModels} err={modelErr} notify={notify} onBack={() => setPage('chat')} onConfirm={setConfirm}/> : <>
+    <main className={cn('conversation', !chat?.messages?.length && 'empty-conversation')} ref={pane} onScroll={e => { const p = e.currentTarget; near.current = p.scrollHeight - p.scrollTop - p.clientHeight < 140; }}>
+      {loading ? <div className="message-column skeletons"><div className="skeleton short"/><div className="skeleton"/><div className="skeleton"/><div className="skeleton medium"/></div> : !chat?.messages?.length ? <motion.div className="welcome" initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: .35 }}><div className="welcome-symbol"><Mark/></div><div className="eyebrow">A LITTLE SPACE FOR BIG IDEAS</div><h1>What’s on your mind?</h1><p>A fresh perspective. A first draft. A spark of something.<br/>Make yourself at home.</p><div className="suggestions">{prompts.map(p => <button key={p.text} onClick={() => { setText(p.prompt); input.current?.focus(); }}><p.icon size={19}/><span><strong>{p.text}</strong><small>{p.label}</small></span><ArrowUp className="suggestion-arrow" size={14}/></button>)}</div></motion.div> : <div className="message-column">
+      {chat.messages.map((m, i) => <motion.article key={m.id} initial={{ opacity: 0, y: 5 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: .18 }} className={cn('message', m.role, m.trimmed && 'trimmed')}>
+        <div className="message-label">{m.role === 'assistant' ? <><Mark small/><span>Gaia</span><small>{nameOf(chat.model)}</small></> : <><div className="user-dot">Y</div><span>You</span></>}{m.trimmed === 1 && <span className="trim-tag">Outside current context</span>}</div>
+        {m.attachments?.length > 0 && <div className="message-images">{m.attachments.map(a => <a key={a.id} href={'/api/attachments/' + a.id} target="_blank" rel="noreferrer"><img alt={a.name} src={'/api/attachments/' + a.id}/></a>)}</div>}
+        <div className="message-body">{m.content ? <Markdown text={m.content}/> : busy && i === chat.messages.length - 1 ? <div className="thinking"><span/><span/><span/><small>{thinking ? 'Thinking it through' : 'Getting started'}</small></div> : <span className="muted">{m.status === 'error' ? 'Response interrupted. Try regenerating.' : 'No response generated.'}</span>}</div>
+        {!busy && <div className="message-actions"><IconBtn label="Copy message" onClick={() => copy(m.content)}><Copy size={14}/></IconBtn>{m.role === 'user' ? <IconBtn label="Edit and branch" onClick={() => editMsg(m)}><Pencil size={14}/></IconBtn> : <IconBtn label="Regenerate response" onClick={() => send(null, m.parent_id)}><RotateCcw size={14}/></IconBtn>}{m.status === 'stopped' && <span>Stopped</span>}{m.role === 'assistant' && m.tokens > 0 && <span>{fmt(m.tokens)} tokens</span>}</div>}
+      </motion.article>)}
+      {!busy && chat.branches?.length > 1 && <div className="branches"><span>Conversation branch</span><select aria-label="Conversation branch" value={chat.leaf || ''} onChange={e => branch(e.target.value)}>{chat.branches.map((b, i) => <option value={b.id} key={b.id}>{i + 1} · {b.content.slice(0, 45) || 'Empty response'}</option>)}</select></div>}
+      <div ref={bottom}/></div>}
+    </main>
+    <div className={cn('composer-area', drag && 'dragging')} onDragOver={e => { e.preventDefault(); setDrag(true); }} onDragLeave={e => { if (!e.currentTarget.contains(e.relatedTarget)) setDrag(false); }} onDrop={e => { e.preventDefault(); setDrag(false); if (!busy) addFiles(e.dataTransfer.files); }}>
+      <div className="composer-width">{modelErr && <div className="connection-note"><AlertCircle size={15}/><span>Ollama is offline. Start it to bring your models home.</span><button onClick={() => setPage('models')}>Open library <ArrowRight size={13}/></button></div>}
+      {!modelErr && !modelLoad && !models.length && <div className="connection-note"><Cpu size={15}/><span>Your workspace is ready. Add your first model to begin.</span><button onClick={() => setPage('models')}>Find a model <ArrowRight size={13}/></button></div>}
+      <div className="sr-only" role="status">{busy ? "Gaia is generating a response." : "Ready for your message."}</div>
+      <form className="composer" onSubmit={send}>
+        {drag && <div className="drop-target"><ImagePlus size={24}/>{vision ? 'Drop images here' : 'Choose a vision model for images'}</div>}
+        {edit && <div className="edit-note"><Pencil size={13}/><span>Editing creates a new branch. Your original stays saved.</span><IconBtn label="Cancel edit" onClick={() => { setEdit(null); setText(''); setImages([]); }}><X size={14}/></IconBtn></div>}
+        {images.length > 0 && <div className="attachment-previews">{images.map(a => <div key={a.id}><img src={'data:image/jpeg;base64,' + a.data} alt={a.name}/><button type="button" aria-label={'Remove ' + a.name} onClick={() => setImages(images.filter(b => b.id !== a.id))}><X size={12}/></button><span>{a.name}</span></div>)}</div>}
+        <textarea ref={input} aria-label="Message Gaia" rows={1} placeholder={busy ? 'Gaia is thinking…' : 'Let’s think about it together…'} value={text} disabled={busy} onChange={e => setText(e.target.value)} onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); send(e); } }} onPaste={e => { const fs = [...e.clipboardData.files]; if (fs.length) { e.preventDefault(); addFiles(fs); } }}/>
+        <div className="composer-controls"><div className="composer-left"><IconBtn label={vision ? 'Attach images' : 'Images need a vision model'} disabled={busy || !vision} onClick={() => file.current.click()}><Paperclip size={18}/></IconBtn><input hidden ref={file} type="file" multiple accept="image/png,image/jpeg,image/webp" onChange={e => { addFiles(e.target.files); e.target.value = ''; }}/><div className="composer-divider"/><div className="picker-wrap"><button type="button" className="model-picker" onClick={() => setPick(!pick)} disabled={busy || !models.length} aria-expanded={pick}><span className="model-orb"/>{modelLoad ? 'Finding models…' : nameOf(model)}{model && <small>{model.split(':')[1]}</small>}<ChevronDown size={13}/></button>{pick && <><div className="dismiss" onClick={() => setPick(false)}/><div className="model-menu"><div className="menu-title">ON THIS DEVICE</div>{models.map(m => <button type="button" key={m.name} onClick={() => choose(m.name)}><Cpu size={16}/><div><strong>{nameOf(m.name)}</strong><small>{m.details?.parameter_size} · {m.details?.quantization_level}</small></div>{model === m.name && <Check size={15}/>}</button>)}<button type="button" className="manage-link" onClick={() => { setPage('models'); setPick(false); }}><Plus size={15}/> Explore the model library</button></div></>}</div></div><div className="composer-right"><button type="button" className="context-meter" title={'Estimated next prompt: ' + estimate + ' tokens. Last prompt: ' + (chat?.prompt_tokens || 0) + ' tokens reported by Ollama.'} onClick={() => setPrefs(true)} disabled={busy}><svg viewBox="0 0 20 20"><circle className="meter-bg" cx="10" cy="10" r="7"/><circle className={estimate / win > .8 ? 'meter-fill warn' : 'meter-fill'} cx="10" cy="10" r="7" strokeDasharray={Math.min(1, estimate / win) * 44 + ' 44'}/></svg><span>{fmt(estimate)} <span>/ {fmt(win)}</span></span></button><IconBtn label="Conversation settings" disabled={busy} onClick={() => setPrefs(true)}><SlidersHorizontal size={16}/></IconBtn>{busy ? <button className="send-btn stop" type="button" aria-label="Stop generating" title="Stop generating" onClick={stop}><Square size={15} fill="currentColor"/></button> : <button className="send-btn" type="submit" aria-label="Send message" disabled={(!text.trim() && !images.length) || !model || !models.some(m => m.name === model)}><ArrowUp size={20}/></button>}</div></div>
+      </form><div className="composer-caption"><span><LockKeyhole size={11}/> {model && !vision ? "Images need a vision model." : "Your ideas stay yours."}</span><span>AI can make mistakes. Stay curious.</span></div>{!vision && images.length === 0 && <span className="sr-only">Image attachments are available with a vision model.</span>}</div>
+    </div></>}
+    </div>
+    {search && <Dialog title="Find a conversation" onClose={closeSearch} wide><div className="search-field"><Search size={18}/><input aria-label="Search conversations" value={query} onChange={e => setQuery(e.target.value)} placeholder="Search by title or something you said…"/><kbd>esc</kbd></div><div className="search-results">{results.length ? results.map(c => <button key={c.id} disabled={busy} onClick={() => { open(c.id); setSearch(false); }}><MessageCircle size={17}/><span>{c.title}<small>{new Date(c.updated * 1000).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}</small></span><CornerDownLeft size={14}/></button>) : <div className="search-empty"><Search size={24}/><p>{query ? 'No conversations found.' : 'A fresh start. Your conversations will appear here.'}</p></div>}</div><div className="dialog-foot muted">Search stays on your device.</div></Dialog>}
+    {prefs && <Settings opts={opts} onSave={saveOpts} onClose={closePrefs}/>}
+    {rename && <Rename chat={rename} onClose={() => setRename(null)} onSave={async title => { try { await patch('/chats/' + rename.id, { title }); if (chat?.id === rename.id) setChat(c => ({ ...c, title })); list(); setRename(null); } catch (e) { notify(e.message); } }}/ >}
+    {confirm && <Dialog title={confirm.title} onClose={() => setConfirm(null)}><p className="dialog-copy">{confirm.text}</p><div className="dialog-actions"><button className="btn" onClick={() => setConfirm(null)}>Keep it</button><button className="btn danger" onClick={async () => { try { await confirm.action(); setConfirm(null); } catch (e) { notify(e.message); } }}>Delete</button></div></Dialog>}
+    <AnimatePresence>{toast && <Toast key={toast.id} toast={toast} onClose={() => setToast(null)}/>}</AnimatePresence>
+  </div></MotionConfig>;
+}
+function Toast({ toast, onClose }) { return <motion.div className={cn('toast', toast.kind)} initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} role={toast.kind === 'error' ? 'alert' : 'status'}>{toast.kind === 'error' ? <AlertCircle size={17}/> : <CheckCircle2 size={17}/>}<span>{toast.msg}</span><IconBtn label="Dismiss notification" onClick={onClose}><X size={15}/></IconBtn></motion.div>; }
+function Rename({ chat, onClose, onSave }) { const [v, setV] = useState(chat.title); return <Dialog title="A name for this conversation" onClose={onClose}><form onSubmit={e => { e.preventDefault(); onSave(v.trim()); }}><div className="dialog-body"><label htmlFor="chat-title">Conversation title</label><input id="chat-title" value={v} maxLength={120} onChange={e => setV(e.target.value)}/></div><div className="dialog-actions"><button className="btn" type="button" onClick={onClose}>Cancel</button><button className="btn primary" disabled={!v.trim()}>Save title</button></div></form></Dialog>; }
+function Settings({ opts, onSave, onClose }) {
+  const [v, setV] = useState(opts);
+  return <Dialog title="Make this conversation yours" onClose={onClose} popover><form onSubmit={e => { e.preventDefault(); onSave(v); }}><div className="dialog-body settings"><label htmlFor="system">System prompt<span>Give Gaia a role, a style, or a little direction.</span></label><textarea id="system" rows={4} maxLength={32000} value={v.system} onChange={e => setV({ ...v, system: e.target.value })} placeholder="You are a thoughtful, helpful companion…"/><label htmlFor="temp" className="range-label">Temperature <strong>{v.temp.toFixed(1)}</strong></label><input id="temp" type="range" min="0" max="2" step=".1" value={v.temp} onChange={e => setV({ ...v, temp: +e.target.value })}/><div className="range-ends"><span>More focused</span><span>More imaginative</span></div><label htmlFor="context">Context window<span>More context uses more memory on your device.</span></label><select id="context" value={v.num_ctx} onChange={e => setV({ ...v, num_ctx: +e.target.value })}>{[1024, 2048, 4096, 8192, 16384, 32768, 65536, 131072].map(n => <option key={n} value={n}>{n.toLocaleString()} tokens</option>)}</select><p className="context-explain"><ShieldCheck size={17}/>When the window fills, Gaia keeps your system prompt and the newest whole turns. Older messages stay saved and are marked in the chat.</p></div><div className="dialog-actions"><button className="btn" type="button" onClick={onClose}>Cancel</button><button className="btn primary">Save settings</button></div></form></Dialog>;
+}
+
+function Models({ models, refresh, err, notify, onBack, onConfirm }) {
+  const [tab, setTab] = useState('installed'), [cat, setCat] = useState(null), [error, setError] = useState(''), [large, setLarge] = useState(false), [filter, setFilter] = useState('all');
+  const [pull, setPull] = useState(null), [progress, setProgress] = useState({}), [paused, setPaused] = useState(false), [pulling, setPulling] = useState(false), [loading, setLoading] = useState(true);
+  // A pull belongs to this page. Unmounting closes its server-side request;
+  // resuming later lets Ollama reuse its cached partial layers.
+  const mounted = useRef(true), jid = useRef(null);
+  const load = useCallback(async () => { setLoading(true); try { setCat(await api('/catalog')); setError(''); } catch (e) { setError(e.message); } finally { setLoading(false); } }, []);
+  useEffect(() => { load(); mounted.current = true; return () => { mounted.current = false; if (jid.current) post('/jobs/' + jid.current + '/cancel').catch(() => {}); }; }, [load]);
+  const download = async m => {
+    setPull(m); setPaused(false); setPulling(true); setProgress({ status: 'Checking disk space…' });
+    try {
+      const { job } = await post('/models/pull', { name: m.name }); jid.current = job;
+      let failed = false, cancelled = false;
+      await stream(job, v => { if (!mounted.current) return; if (v.type === 'progress') setProgress(v); if (v.type === 'error') { failed = true; notify(v.error); } if (v.type === 'done') cancelled = v.stopped; });
+      if (mounted.current) { if (failed || cancelled) setPaused(true); else { notify(m.title + ' is ready to chat', 'success'); setPull(null); setTab('installed'); refresh(); load(); } }
+    } catch (e) { if (mounted.current) { notify(e.message); setPaused(true); } }
+    finally { if (mounted.current) setPulling(false); jid.current = null; }
+  };
+  const pause = async () => { try { if (jid.current) await post('/jobs/' + jid.current + '/cancel'); } catch (e) { notify(e.message); } };
+  const total = progress.total || 0, completed = progress.completed || 0, pct = total ? Math.floor(completed / total * 100) : 0;
+  const dev = cat?.device;
+  const catalog = cat?.models.filter(m => (large || m.fit.rank < 2) && (filter === 'all' || m.tags.includes(filter))) || [];
+  return <main className="model-page"><div className="library-heading"><div className="eyebrow"><Cpu size={13}/> YOUR LOCAL INTELLIGENCE</div><h1>A model for every<br/><em>train of thought.</em></h1><p>Find the right mind to think alongside.<br className="mobile-only"/> Download once. Make it yours.</p></div>
+    <div className="device-summary"><div className="device-icon"><Monitor size={24}/></div><div className="device-title"><strong>Your device</strong><span>{dev?.gpu || 'CPU workspace'}</span></div><div className="device-stat"><span>MEMORY</span><strong>{dev ? dev.ram_total_gb + ' GB' : '—'} <small>RAM</small></strong><small>{dev?.ram_free_gb ?? '—'} GB available</small></div><div className="device-stat"><span>PROCESSOR</span><strong>{dev?.cores || '—'} <small>cores</small></strong><small>{dev?.gpu ? dev.vram_free_gb + ' GB VRAM free' : 'CPU inference'}</small></div><div className="device-stat"><span>STORAGE</span><strong>{cat?.disk_free_gb ?? '—'} <small>GB free</small></strong><small>Room for your next idea</small></div></div>
+    {(err || error) && <div className="library-alert"><AlertCircle size={19}/><div><strong>Let’s reconnect to Ollama</strong><p>{err || error}</p><p>Install Ollama, then run <code>ollama serve</code> on your server.</p></div><button className="btn" onClick={() => { refresh(); load(); }}>Retry <RotateCcw size={14}/></button></div>}
+    <div className="library-tabs"><div role="tablist" aria-label="Models"><button role="tab" aria-selected={tab === 'installed'} className={tab === 'installed' ? 'active' : ''} onClick={() => setTab('installed')}>Installed <span>{models.length}</span></button><button role="tab" aria-selected={tab === 'discover'} className={tab === 'discover' ? 'active' : ''} onClick={() => setTab('discover')}>Discover <Sparkles size={14}/></button></div><button className="text-btn" onClick={() => { refresh(); load(); }}><RotateCcw size={14}/> Refresh</button></div>
+    {pull && <div className="download-card" role="status"><div className="download-title"><div className="download-icon">{paused ? <Pause size={20}/> : <Download size={20}/>}</div><div><strong>{paused ? 'Download paused' : 'Bringing ' + pull.title + ' home'}</strong><span>{pull.name} · {paused ? 'Resume to continue the cached download' : progress.status}</span></div><span className="download-pct">{pct}%</span></div><div className="progress-track"><div style={{ width: pct + '%' }}/></div><div className="download-bottom"><span>{total ? gb(completed) + ' / ' + gb(total) + ' · current layer' : 'Preparing model files'}</span><div>{paused ? <button onClick={() => download(pull)} disabled={pulling}><Play size={13}/> Resume</button> : <button onClick={pause}><Pause size={13}/> Pause</button>}<button onClick={async () => { await pause(); setPull(null); }}><X size={13}/> Cancel</button></div></div></div>}
+    {tab === 'installed' ? <section role="tabpanel" aria-label="Installed models">{models.length ? <div className="installed-list">{models.map(m => <div className="installed-card" key={m.name}><div className="model-art"><Cpu size={25}/></div><div className="installed-info"><h3>{nameOf(m.name)} <span>{m.details?.parameter_size}</span></h3><p>{m.name}</p><div className="model-specs"><span>{gb(m.size)}</span><span>{m.details?.quantization_level || 'Unknown quantization'}</span><span>Last used {m.last_used ? new Date(m.last_used * 1000).toLocaleDateString() : 'never'}</span></div></div><span className="ready-label"><span className="status-dot"/> Ready</span><IconBtn label={'Delete model ' + m.name} onClick={() => onConfirm({ title: 'Remove this model?', text: '“' + m.name + '” will be removed from Ollama. Your conversations stay saved. You can download it again later.', action: async () => { await api('/models', { method: 'DELETE', body: JSON.stringify({ name: m.name }) }); await refresh(); load(); } })}><Trash2 size={16}/></IconBtn></div>)}</div> : <div className="library-empty"><div className="empty-cpu"><Cpu size={32}/></div><h2>Meet your first model.</h2><p>A thoughtful writing partner? A curious coder?<br/>There’s a local model for that.</p><button className="btn primary" onClick={() => setTab('discover')}>Explore models <ArrowRight size={16}/></button></div>}<p className="library-foot"><ShieldCheck size={14}/> These models run entirely on your device. No API keys. No subscriptions.</p></section> : <section role="tabpanel" aria-label="Discover models"><div className="catalog-controls"><div className="filter-chips">{['all', 'vision', 'code', 'reasoning'].map(s => <button key={s} className={filter === s ? 'active' : ''} onClick={() => setFilter(s)}>{s === 'all' ? 'All models' : s[0].toUpperCase() + s.slice(1)}</button>)}</div><label className="toggle-label"><input type="checkbox" checked={large} onChange={e => setLarge(e.target.checked)}/><span className="toggle"/>Show too large</label></div><div className="catalog-caption">CURATED FOR YOUR CURIOSITY <span>Sorted by fit for your device</span></div>{loading ? <div className="catalog-grid">{[1, 2, 3, 4].map(n => <div key={n} className="model-card"><div className="skeleton"/><div className="skeleton medium"/><div className="skeleton"/></div>)}</div> : <div className="catalog-grid">{catalog.map(m => { const has = models.some(x => x.name === m.name); return <article className="model-card" key={m.name}><div className="model-card-head"><div className={cn('catalog-mark', m.tags[0])}>{m.tags.includes('vision') ? <ImagePlus size={21}/> : m.tags.includes('reasoning') ? <Sparkles size={21}/> : m.tags.includes('code') ? <Code2 size={21}/> : <MessageCircle size={21}/>}</div><span className="param-badge">{m.params}</span></div><h3>{m.title}</h3><p>{m.description}</p><div className="tags">{m.tags.map(t => <span key={t}>{t}</span>)}</div><div className={cn('fit', 'fit-' + m.fit.rank)}><span className="status-dot"/><strong>{m.fit.label}</strong><span className="fit-help" title={m.fit.reason}><AlertCircle size={12}/></span></div><p className="fit-reason">{m.fit.reason}</p><div className="card-bottom"><span><HardDrive size={13}/>{m.size_gb} GB <small>download</small></span><button className={cn('install-btn', has && 'installed')} disabled={has || pulling || !!err} onClick={() => download(m)}>{has ? <><Check size={14}/> Installed</> : <><Download size={14}/> Install</>}</button></div></article>; })}</div>}{!loading && !catalog.length && <div className="search-empty"><p>No models match this view. Try showing larger models or another category.</p></div>}<p className="library-foot">Fit ratings are estimates. Context size and other apps also affect memory use.</p></section>}
+  </main>;
+}
+
+createRoot(document.getElementById('root')).render(<App/>);
