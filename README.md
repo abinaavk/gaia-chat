@@ -73,6 +73,48 @@ npm run build
 
 Waitress serves Flask and the built frontend together. **Node is not part of the running app.**
 
+## Server startup and existing Gunicorn services
+
+The standard launcher is `python app.py` from the activated environment. It
+starts production Waitress with one process and 12 threads; no Gunicorn is
+needed. Stop any existing service occupying port 8080 before trying it.
+
+If you already use Gunicorn on Linux, Gaia exports an application factory,
+`create_app`, rather than a module-level `app` object. From the repository root,
+with the same virtual environment and `GAIA_DATA` used for password setup:
+
+```sh
+python -m gunicorn --bind 127.0.0.1:8080 --workers 1 --worker-class gthread --threads 12 --timeout 300 --no-control-socket 'app:create_app()'
+```
+
+Gunicorn is optional and is not in Gaia's requirements. Install it separately
+if needed: `python -m pip install 'gunicorn>=25.1,<28'`. The command above was
+verified with Gunicorn 27.0.1. Keep the quotes around `app:create_app()` in a shell.
+Run exactly **one worker**: generation jobs and their cancellation sockets live
+in memory, so multiple processes can send event/Stop requests to a worker that
+does not own the job. Threads allow streaming and cancellation concurrently.
+
+Gunicorn's [control socket settings](https://gunicorn.org/reference/settings/#control_socket_disable)
+document `--no-control-socket` (25.1+). This avoids its default write to
+`~/.gunicorn`, which fails when a service makes the home directory read-only.
+It does not change Gaia's data directory permissions. `--worker-tmp-dir` only
+controls Gunicorn's worker temporary files; it does not relocate that socket.
+
+For an existing systemd service, change its `ExecStart` to the corrected command
+using the absolute path to `.venv/bin/python`, and set `WorkingDirectory` to
+the absolute repository directory. Alternatively, use that Python executable
+with the absolute path to `app.py` for Waitress. After editing, run
+`sudo systemctl daemon-reload` and restart your existing unit. Keep the existing
+`GAIA_DATA` path so your password and conversations are preserved; do not run a
+second copy of Gaia alongside the service.
+
+If the service restricts filesystem writes, explicitly allow its persistent
+`GAIA_DATA` directory through that service's sandbox configuration. The service
+user needs write access to the directory itself for SQLite's WAL/SHM files,
+images, and the session key. Keep the rest of the home directory protected.
+Do not switch to a temporary data directory or reset your password to solve a
+server import error.
+
 ## First conversation
 
 1. Sign in with the password you set in the terminal.
@@ -170,6 +212,9 @@ On Windows, use `.venv\Scripts\activate.bat` in place of `source`. The committed
 | Symptom | What to do |
 | --- | --- |
 | `python` or `python3` is not found | Install Python 3.11 or newer, reopen the terminal, then use `python3` on macOS/Linux or `py -3` on Windows to create the environment. Activate it before running Gaia. |
+| `Failed to find attribute 'app' in 'app'` | Replace `app:app` with `'app:create_app()'`, or use `python app.py` for Waitress. See [server startup](#server-startup-and-existing-gunicorn-services). |
+| Gunicorn reports a read-only `~/.gunicorn` directory | Add `--no-control-socket` with Gunicorn 25.1+, or use `python app.py`. Gaia's persistent `GAIA_DATA` directory must still be writable. |
+| Streaming or Stop intermittently returns job not found | Use one server process. With Gunicorn, use `--workers 1 --worker-class gthread --threads 12`; jobs belong to the process that created them. |
 | Python reports a missing package | Activate `.venv` and run `python -m pip install -r requirements.txt` in the repository directory. |
 | No models appear, or Ollama cannot be reached | Start the Ollama app/service, run `ollama list`, and install a model with `ollama pull llama3.2:3b`. Gaia's default server address is `http://127.0.0.1:11434`. |
 | `ollama serve` says the address is in use | Ollama may already be running. Check `ollama list` before starting a second server. |
