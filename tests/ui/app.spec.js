@@ -101,7 +101,7 @@ test('model library, device fit, vision attachments, and discovery', async ({ pa
   await page.getByLabel('Show too large').check();
   await expect(page.locator('.model-card').first()).toBeVisible();
   await expect(page.locator('.model-card .fit').first()).toContainText(/Runs great|Runs slowly|Too large/);
-  await expect(page.locator('.model-card')).toHaveCount(7);
+  await expect(page.locator('.model-card')).toHaveCount(8);
   await page.screenshot({ path: 'screenshots/' + info.project.name + '-library.png', fullPage: true });
   await accessible(page);
   await sidebar(page);

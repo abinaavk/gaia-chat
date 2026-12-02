@@ -15,21 +15,32 @@ export async function api(path, opts = {}) {
 export const post = (p, b = {}) => api(p, { method: 'POST', body: JSON.stringify(b) });
 export const patch = (p, b) => api(p, { method: 'PATCH', body: JSON.stringify(b) });
 export async function stream(id, fn) {
-  const r = await fetch('/api/jobs/' + id + '/events', { credentials: 'same-origin' });
-  if (!r.ok) throw new Error('The stream could not be opened.');
+  let r;
+  try { r = await fetch('/api/jobs/' + id + '/events', { credentials: 'same-origin' }); }
+  catch { throw new Error('Connection lost. Reconnect, then regenerate the response or resume the download.'); }
+  if (r.status === 401) window.dispatchEvent(new Event('gaia:unauthorized'));
+  if (!r.ok || !r.body) throw new Error('The stream could not be opened. Please try again.');
   const reader = r.body.getReader(), dec = new TextDecoder();
-  let buf = '';
+  let buf = '', ended = false;
+  const emit = line => {
+    if (!line.trim()) return;
+    const v = JSON.parse(line); fn(v);
+    if (v.type === 'done') ended = true;
+  };
   try {
-    while (true) {
+    while (!ended) {
       const { done, value } = await reader.read();
       buf += dec.decode(value || new Uint8Array(), { stream: !done });
-      const lines = buf.split('\n');
-      buf = lines.pop();
-      for (const l of lines) if (l.trim()) fn(JSON.parse(l));
-      if (done) break;
+      const lines = buf.split('\n'); buf = lines.pop();
+      for (const line of lines) emit(line);
+      if (done) { if (buf.trim()) emit(buf); break; }
     }
-    if (buf.trim()) fn(JSON.parse(buf));
-  } finally { reader.releaseLock(); }
+    // A closed connection is not proof of completion. Otherwise a truncated
+    // model download looks successful and a broken response silently stops.
+    if (!ended) throw new Error('Connection lost before completion. Reconnect, then regenerate the response or resume the download.');
+  } catch (e) {
+    throw new Error(e instanceof TypeError ? 'Connection lost. Reconnect, then regenerate the response or resume the download.' : e.message);
+  } finally { await reader.cancel().catch(() => {}); reader.releaseLock(); }
 }
 // Decoding and rasterizing here keeps full-size originals off the wire.
 export async function shrink(file) {

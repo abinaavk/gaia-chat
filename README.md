@@ -86,20 +86,22 @@ server import error.
 ## First conversation
 
 1. Sign in with the password you set in the terminal.
-2. Select `qwen2.5:0.5b` (or your existing local model) in the composer's model picker. If no model is listed, open **Model library → Discover**, choose a model that fits your device, and install it.
+2. Select `qwen2.5:0.5b` (or your existing local model) in the composer's model picker. If no model is listed, **Find a model** opens Discover directly. Search by name or capability, choose a model that fits your device, and install it. In Installed, press **Chat** to start a new conversation with that model.
 3. Try a prompt such as “Explain how solar panels work in three short paragraphs.” Responses stream into the conversation; use **Stop** to end generation.
 4. Use the sidebar to revisit the chat. To attach an image, first install and select a vision model; the composer shows a hint when the selected model does not support images.
 
 ## Everyday use
 
 - Start, rename, search, or delete conversations from the sidebar. Search includes message text. Chats are grouped by date.
+- Unsent text, image previews, and edits stay with their conversation while you switch chats. **New conversation** returns to your unsent new-chat draft; **Chat** in the model library starts there with the selected model. Drafts live only in page memory: reloading, closing the tab, signing out, or an expired session clears them. They are not written to localStorage, sessionStorage, or the service-worker cache. Send anything you need to keep before reloading.
 - Enter sends; Shift+Enter adds a line. Ctrl/Cmd+K opens search. Ctrl/Cmd+Shift+O starts a fresh conversation.
 - The composer’s model picker lists only models installed in Ollama. Models can be switched per chat. If the current history contains images, continuing it requires a vision model.
 - Use the sliders icon for a per-chat system prompt, temperature, and context window. The small context ring shows the last reported prompt plus generated tokens and an estimate for your draft. Its tooltip distinguishes the real Ollama count from the next-request estimate.
+- Scroll up to read earlier messages without following new tokens; **Jump to latest** returns to the bottom. If Ollama is offline, start it on the server and use **Retry** beside the composer.
 - Stop closes the server’s upstream Ollama socket and saves the partial answer. Regenerate creates another answer branch. Editing a user message creates a new branch without deleting the original. A branch selector appears below the messages when alternatives exist.
 - Attach PNG, JPEG, or WebP files with the paperclip, by dropping them on the composer, or by pasting. Gaia checks `/api/show` capabilities before enabling images. Up to four images are resized to a maximum edge of 1568 pixels, revalidated on the server, and stored as JPEG files.
 - Markdown supports highlighted code and Copy buttons, tables, and inline/block LaTeX. Raw HTML is not enabled.
-- Open Model library for installed size, quantization, parameter count, last use, and deletion. Discover ranks an editable catalog by device fit and hides oversized models until requested. Download progress is per layer. Pause disconnects the pull; Resume asks Ollama to continue using cached layers. Cancel stops the transfer and closes its card; cached partial blobs remain under Ollama’s control.
+- Search Installed and Discover by name, task, or capability. **Clear search** / **Reset filters** recover from empty results. Open Model library for installed size, quantization, parameter count, last use, and deletion. Discover ranks an editable catalog by device fit and hides oversized models until requested. An installed model’s **Chat** button opens a new conversation using it and preserves any draft in the previous chat. Download progress is per layer. Pause disconnects the pull; Resume asks Ollama to continue using cached layers. A disconnected stream shows a recovery message; regenerate the response or resume the download after reconnecting. Cancel stops the transfer and closes its card; cached partial blobs remain under Ollama’s control.
 - The workspace menu provides light/dark/system themes, JSON export/import, sign-out, and installation when the browser offers it. Import is additive, remaps IDs, and preserves message branches and attachments. Credentials are never included in exports.
 
 ## Context policy
@@ -153,6 +155,7 @@ python -m pytest -q
 npm ci
 npm run build
 npx playwright install --with-deps chromium
+npm run test:unit
 npm run test:ui
 ```
 

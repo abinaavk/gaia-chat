@@ -1,5 +1,16 @@
 # Delivery verification
 
+## Conversation and model-library improvements
+
+Verified on Linux with Python 3.13, Node 24, and Chromium, 2 December 2026:
+
+- **52 Python tests, 6 JavaScript stream tests, and all 40 desktop/phone browser tests pass.** Production frontend build and whitespace checks pass.
+- New browser coverage verifies separate unsent drafts across chats, restoring image/edit drafts, preserving the next-message draft during regeneration, clearing drafts on reload/sign-out, keeping drafts out of localStorage/sessionStorage, searchable Installed/Discover views, empty-result recovery, direct Chat actions, first-model discovery, retry after Ollama reconnects, Jump to latest with reduced motion, rejected-send preservation, premature stream termination, and a delayed chat read returning after sign-out/sign-in.
+- Shared-reader checks cover byte-by-byte Unicode decoding, a final event without a newline, premature/empty EOF, cancellation after completion or invalid JSON, connection failure, and streaming-session expiration. A download cannot appear successful merely because its connection closed.
+- The existing full browser suite still covers streaming, cancellation, branches, Markdown/code/math, model transfers, authentication, responsive layout, light/dark/system appearance, PWA shell caching, and private-API cache exclusions. Serious/critical automated accessibility scans pass on the tested views, including the updated Installed page. Desktop and phone library screenshots were visually reviewed.
+- Unsent drafts are intentionally held only in page memory. Switching conversations preserves them; reloading, closing the tab, signing out, or session expiration clears them. Completed conversations remain in SQLite. The update requires no data migration, credential reset, or frontend build on the target machine because matching production assets are included.
+- Tests use the real Flask/Waitress app with a simulated Ollama daemon and isolated storage. Browser routes inject explicit offline and interrupted-response cases. Real inference, hardware performance, native phone/Safari behavior, and the user's running service remain target-device checks. The target host was not changed.
+
 ## One-command installation update
 
 Verified on Linux with Python 3.13, 29 November 2026:
