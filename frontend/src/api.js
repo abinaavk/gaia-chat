@@ -17,7 +17,7 @@ export const patch = (p, b) => api(p, { method: 'PATCH', body: JSON.stringify(b)
 export async function stream(id, fn) {
   let r;
   try { r = await fetch('/api/jobs/' + id + '/events', { credentials: 'same-origin' }); }
-  catch { throw new Error('Connection lost. Reconnect, then regenerate the response or resume the download.'); }
+  catch { throw new Error('Connection lost. Reconnect to view your response or resume the download.'); }
   if (r.status === 401) window.dispatchEvent(new Event('gaia:unauthorized'));
   if (!r.ok || !r.body) throw new Error('The stream could not be opened. Please try again.');
   const reader = r.body.getReader(), dec = new TextDecoder();
@@ -37,9 +37,9 @@ export async function stream(id, fn) {
     }
     // A closed connection is not proof of completion. Otherwise a truncated
     // model download looks successful and a broken response silently stops.
-    if (!ended) throw new Error('Connection lost before completion. Reconnect, then regenerate the response or resume the download.');
+    if (!ended) throw new Error('Connection lost before completion. Reconnect to view your response or resume the download.');
   } catch (e) {
-    throw new Error(e instanceof TypeError ? 'Connection lost. Reconnect, then regenerate the response or resume the download.' : e.message);
+    throw new Error(e instanceof TypeError ? 'Connection lost. Reconnect to view your response or resume the download.' : e.message);
   } finally { await reader.cancel().catch(() => {}); reader.releaseLock(); }
 }
 // Decoding and rasterizing here keeps full-size originals off the wire.

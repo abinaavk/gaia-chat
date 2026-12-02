@@ -57,6 +57,16 @@ class Handler(BaseHTTPRequestHandler):
                     names.append(b['model'])
                 self.wfile.write(b'{"status":"success"}\n')
             else:
+                if 'failure test' in b['messages'][-1]['content']:
+                    self.wfile.write(b'{"message":{"content":"A partial response."}}\n')
+                    self.wfile.flush()
+                    time.sleep(1)
+                    self.wfile.write(b'{"error":"Model needs 6 GB memory; only 2 GB is available. Choose a smaller model."}\n')
+                    self.wfile.flush()
+                    self.close_connection = True
+                    return
+                if 'background test' in b['messages'][-1]['content']:
+                    time.sleep(3)
                 if 'slow test' in b['messages'][-1]['content']:
                     time.sleep(10)
                 s = "Small steps make room for meaningful progress. Here’s a place to start.\n\n### A little structure\n\n| Idea | First step |\n| --- | --- |\n| A kitchen garden | Plant a pot of basil |\n| A daily sketch | Draw one small thing |\n\nTry a tiny bit of code:\n\n```python\nfor idea in ideas:\n    print(idea)\n```\n\nAnd a little math: $E = mc^2$.\n\nWhat would you like to explore first?"

@@ -29,7 +29,7 @@ test('done releases the response even if the server has not closed it', async t 
 
 test('a failed connection reports a useful recovery action', async t => {
   t.mock.method(globalThis, 'fetch', async () => { throw new TypeError('Failed to fetch'); });
-  await assert.rejects(stream('test', () => {}), /regenerate the response or resume the download/);
+  await assert.rejects(stream('test', () => {}), /view your response or resume the download/);
 });
 
 test('an expired streaming session announces sign-out', async t => {

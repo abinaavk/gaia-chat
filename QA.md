@@ -1,5 +1,16 @@
 # Delivery verification
 
+## Background responses, failure reporting, and appearance
+
+Verified on Linux with Python 3.13, Node 24, and Chromium, 2 December 2026:
+
+- **61 Python tests and 6 JavaScript reader tests pass. All 50 desktop/phone browser checks pass.** Production build, Python syntax, no-f-string, and whitespace checks pass.
+- Real HTTP backend checks cover closing two readers without cancelling inference, completion without any browser reader, authenticated reattachment, sign-out while generation continues, explicit Stop, partial-text checkpoints, saved model errors, invalid JSON, premature upstream EOF, and failure-preserving JSON export/import. A database using the previous schema migrates automatically; saved partial text becomes a clearly explained server-restart failure, and existing credentials still sign in.
+- Browser checks close the only tab while the simulated model runs, verify completion with no reader, reopen its saved URL, discover a still-running job from the home page, reload/reattach, and stop the original job. They also truncate the browser stream and verify reconnection without cancel requests, duplicate turns, or duplicate response text. Another check signs out during generation and rejoins after authenticating.
+- Failure cards retain the model's explanation and partial answer through tab closure and reload. Their retry action creates a new response branch. Light/dark failure views and workspace/library/login views pass scoped serious/critical accessibility checks and phone overflow checks. Updated background-run and failure screenshots were visually reviewed at desktop and phone sizes. The palette now uses warm paper, forest greens, and clear completion/failure indicators.
+- Chat generation continues through browser closure, reload, sign-out, and reader failures. Downloads retain their pause-on-disconnect behavior. Unsent drafts still clear on reload/sign-out. Inference requires Gaia and Ollama to stay running; a host/server restart or 120-second upstream inactivity timeout remains an interruption, with a saved explanation. Checkpoints occur as tokens arrive, at most once per second, and at termination; a crash can lose the newest uncheckpointed text.
+- Tests use isolated storage and simulated Ollama responses through the real Flask/Waitress app. No real model weights, target-host inference, hardware performance, Safari, or native phone installation were verified. The user's service and host were not changed. Built frontend assets are included; applying this update needs no Node installation or password reset.
+
 ## Conversation and model-library improvements
 
 Verified on Linux with Python 3.13, Node 24, and Chromium, 2 December 2026:

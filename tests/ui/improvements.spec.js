@@ -156,17 +156,14 @@ test('reading older messages exposes Jump to latest and resumes following the re
   await expect.poll(() => page.locator('.conversation').evaluate(e => e.scrollHeight - e.scrollTop - e.clientHeight)).toBeLessThan(140);
 });
 
-test('a failed send keeps the draft and a truncated stream reports recovery guidance', async ({ page }) => {
+test('a failed send keeps the draft', async ({ page }) => {
   await page.route('**/api/chats/*/generate', route => route.fulfill({ status: 502, json: { error: 'Try again shortly' } }));
   await page.getByLabel('Message Gaia').fill('Keep this on failure');
   await page.getByRole('button', { name: 'Send message', exact: true }).click();
   await expect(page.getByRole('alert')).toContainText('Try again shortly');
   await expect(page.getByLabel('Message Gaia')).toHaveValue('Keep this on failure');
   await page.unroute('**/api/chats/*/generate');
-  await page.route('**/api/jobs/*/events', route => route.fulfill({ contentType: 'application/x-ndjson', body: '{"type":"token","content":"A partial answer"}\n' }));
-  await page.getByRole('button', { name: 'Send message', exact: true }).click();
-  await expect(page.getByRole('alert').filter({ hasText: 'Connection lost before completion' })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Send message', exact: true })).toBeVisible();
+
 });
 
 test('a late chat read cannot restore private state after sign-out and sign-in', async ({ page }) => {

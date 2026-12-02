@@ -232,3 +232,143 @@ def test_https_reverse_proxy_scheme_is_explicitly_trusted(tmp_path):
     assert r.status_code == 503
     r = c.post('/api/login', json={'password': 'x'}, headers={**H, 'Host': 'gaia.example', 'Origin': 'https://other.example', 'X-Forwarded-Proto': 'https'})
     assert r.status_code == 403
+
+
+def wait_job(app, jid):
+    j = app.extensions['jobs'][jid]
+    with j.cv:
+        assert j.cv.wait_for(lambda: j.done, timeout=5), 'Worker did not finish'
+    return j
+
+
+def test_disconnect_and_two_readers_do_not_cancel_chat(signed):
+    app, c, state = signed
+    state['delay'] = .12
+    cid = new(c)
+    jid = c.post('/api/chats/' + cid + '/generate', json={'content': 'Keep working'}, headers=H).json['job']
+    a = c.get('/api/jobs/' + jid + '/events', buffered=False)
+    b = c.get('/api/jobs/' + jid + '/events', buffered=False)
+    next(iter(a.response)); next(iter(b.response))
+    a.close(); b.close()
+    assert not app.extensions['jobs'][jid].stopped
+    assert c.get('/api/chats/' + cid).json['active_job'] == jid
+    assert c.get('/api/chats').json[0]['active_job'] == jid
+    wait_job(app, jid)
+    data = c.get('/api/chats/' + cid).json
+    assert data['active_job'] is None
+    assert data['messages'][-1]['content'] == 'Hello world.'
+    assert data['messages'][-1]['status'] == 'complete'
+    # A second reader replays rather than starting another inference.
+    assert b'Hello ' in c.get('/api/jobs/' + jid + '/events').data
+    assert len([b for path, b in state['requests'] if path == '/api/chat' and b.get('stream')]) == 1
+
+
+def test_signout_keeps_generation_and_requires_auth_to_rejoin(signed):
+    app, c, state = signed
+    state['delay'] = .15
+    cid = new(c)
+    jid = c.post('/api/chats/' + cid + '/generate', json={'content': 'Continue privately'}, headers=H).json['job']
+    c.post('/api/logout', json={}, headers=H)
+    assert c.get('/api/jobs/' + jid + '/events').status_code == 401
+    assert c.get('/api/chats/' + cid).status_code == 401
+    assert not app.extensions['jobs'][jid].stopped
+    wait_job(app, jid)
+    c.post('/api/login', json={'password': 'test-password-long'}, headers=H)
+    assert c.get('/api/chats/' + cid).json['messages'][-1]['status'] == 'complete'
+
+
+def test_model_failure_reason_is_saved_with_partial_text(signed):
+    app, c, state = signed
+    state['error'] = 'model needs 6 GB memory but only 2 GB is available'
+    cid = new(c)
+    ev = gen(c, cid, {'content': 'Try this'})
+    m = c.get('/api/chats/' + cid).json['messages'][-1]
+    assert m['status'] == 'error'
+    assert m['content'] == 'Hello '
+    assert m['error'] == state['error']
+    assert m['error_code'] == 'ollama_error'
+    assert next(v for v in ev if v['type'] == 'error')['error'] == m['error']
+    assert c.get('/api/chats').json[0]['response_status'] == 'error'
+    # The failure outlives the transient event replay cache.
+    app.extensions['jobs'].clear()
+    assert c.get('/api/chats/' + cid).json['messages'][-1]['error'] == state['error']
+
+
+def test_invalid_ollama_json_reports_saved_reason(signed):
+    _, c, state = signed
+    state['malformed'] = True
+    cid = new(c)
+    gen(c, cid, {'content': 'test'})
+    assert c.get('/api/chats/' + cid).json['messages'][-1]['error_code'] == 'invalid_stream'
+
+
+def test_premature_ollama_eof_reports_failure(signed):
+    _, c, state = signed
+    state['truncated'] = True
+    cid = new(c)
+    gen(c, cid, {'content': 'test'})
+    m = c.get('/api/chats/' + cid).json['messages'][-1]
+    assert m['status'] == 'error'
+    assert 'before completing' in m['error']
+    assert m['content'] == 'Hello '
+
+
+def test_restart_migration_keeps_partial_text_and_reports_reason(signed):
+    from app import create_app
+    app, c, _ = signed
+    cid = new(c)
+    gen(c, cid, {'content': 'test'})
+    with sqlite3.connect(app.config['DB']) as db:
+        db.execute("UPDATE messages SET status='streaming',content='Saved partial' WHERE role='assistant'")
+        # Emulate the published schema, before error columns were introduced.
+        db.execute('ALTER TABLE messages DROP COLUMN error')
+        db.execute('ALTER TABLE messages DROP COLUMN error_code')
+    fresh = create_app(dict(TESTING=True, DATA=app.config['DATA']))
+    cc = fresh.test_client()
+    cc.post('/api/login', json={'password': 'test-password-long'}, headers=H)
+    m = cc.get('/api/chats/' + cid).json['messages'][-1]
+    assert m['content'] == 'Saved partial'
+    assert m['status'] == 'error' and m['error_code'] == 'server_restart'
+    assert 'server restarted' in m['error']
+
+
+def test_partial_text_checkpoint_without_any_reader(signed):
+    app, c, state = signed
+    state['delay'] = .6
+    cid = new(c)
+    jid = c.post('/api/chats/' + cid + '/generate', json={'content': 'No browser'}, headers=H).json['job']
+    end = time.monotonic() + 3
+    while time.monotonic() < end:
+        with sqlite3.connect(app.config['DB']) as db:
+            row = db.execute("SELECT content,status FROM messages WHERE chat_id=? AND role='assistant'", (cid,)).fetchone()
+        if row[0]:
+            break
+        time.sleep(.02)
+    assert row == ('Hello world.', 'streaming')
+    assert c.get('/api/chats/' + cid).json['messages'][-1]['content'] == 'Hello world.'
+    wait_job(app, jid)
+
+
+def test_transport_failures_have_specific_safe_guidance():
+    import http.client
+    from app import failure
+    assert failure(TimeoutError())[0] == 'timeout'
+    assert '120 seconds' in failure(TimeoutError())[1]
+    assert failure(ConnectionRefusedError())[0] == 'ollama_offline'
+    assert failure(http.client.RemoteDisconnected())[0] == 'connection_lost'
+    assert failure(RuntimeError('private internals'))[0] == 'generation_error'
+    assert 'private internals' not in failure(RuntimeError('private internals'))[1]
+
+
+def test_export_import_preserves_failure_reason_and_status(signed):
+    _, c, state = signed
+    state['error'] = 'insufficient device memory'
+    cid = new(c)
+    gen(c, cid, {'content': 'Try'})
+    data = c.get('/api/export').json
+    assert c.post('/api/import', json=data, headers=H).status_code == 200
+    imported = next(a for a in c.get('/api/chats').json if a['id'] != cid)
+    m = c.get('/api/chats/' + imported['id']).json['messages'][-1]
+    assert m['status'] == 'error'
+    assert m['error'] == state['error']
+    assert m['error_code'] == 'ollama_error'

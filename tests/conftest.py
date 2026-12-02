@@ -11,7 +11,7 @@ from app import create_app
 
 @pytest.fixture
 def rig(tmp_path):
-    state = dict(requests=[], slow=False, cancelled=threading.Event(), vision=True)
+    state = dict(requests=[], delay=0, error=None, malformed=False, truncated=False, slow=False, cancelled=threading.Event(), vision=True)
 
     class Handler(BaseHTTPRequestHandler):
         protocol_version = 'HTTP/1.1'
@@ -62,7 +62,17 @@ def rig(tmp_path):
                 events = [dict(status='pulling layer', total=100, completed=30), dict(status='success')]
             else:
                 events = [dict(message=dict(content='Hello ')), dict(message=dict(content='world.')), dict(done=True, prompt_eval_count=42, eval_count=3)]
+            if self.path == '/api/chat':
+                if state['error']:
+                    events = events[:1] + [dict(error=state['error'])]
+                elif state['truncated']:
+                    events = events[:1]
             for v in events:
+                time.sleep(state['delay'])
+                if state['malformed']:
+                    self.wfile.write(b'not-json\n')
+                    self.wfile.flush()
+                    break
                 self.wfile.write((json.dumps(v) + '\n').encode())
                 self.wfile.flush()
             self.close_connection = True

@@ -43,6 +43,7 @@ class Job:
         self.cv = threading.Condition()
         self.ev, self.stopped, self.done, self.conn, self.sock = [], False, False, None, None
         self.created = now()
+        self.text, self.message_id = "", None
 
     def emit(self, typ, **kw):
         with self.cv:
@@ -67,6 +68,22 @@ class Job:
         with self.cv:
             self.done = True
             self.cv.notify_all()
+
+
+def failure(e):
+    # Preserve Ollama's explanation, and distinguish transport failures from a
+    # model failure. These details travel with the saved response, not a toast.
+    if isinstance(e, json.JSONDecodeError):
+        return "invalid_stream", "Ollama returned an invalid response. Restart Ollama and try again."
+    if isinstance(e, (TimeoutError, socket.timeout)):
+        return "timeout", "Ollama did not respond for 120 seconds. Try a smaller model or lower the context window."
+    if isinstance(e, ConnectionRefusedError):
+        return "ollama_offline", "Cannot connect to Ollama. Start Ollama on the server, then regenerate this response."
+    if isinstance(e, ValueError):
+        return "ollama_error", str(e)[:1200]
+    if isinstance(e, (OSError, http.client.HTTPException)):
+        return "connection_lost", "The connection to Ollama was interrupted. Check that Ollama is running and the model fits in memory."
+    return "generation_error", "Gaia could not complete this response. Check the server logs, then regenerate it."
 
 
 def create_app(cfg=None):
@@ -124,8 +141,14 @@ def create_app(cfg=None):
           name TEXT NOT NULL,path TEXT NOT NULL,mime TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS attempts(ip TEXT NOT NULL,at REAL NOT NULL);
         CREATE TABLE IF NOT EXISTS model_use(name TEXT PRIMARY KEY,at REAL NOT NULL);
-        UPDATE messages SET status='stopped' WHERE status='streaming';
         """)
+        # Additive migration preserves existing chats and credentials.
+        cols = {r[1] for r in c.execute("PRAGMA table_info(messages)")}
+        for col in ("error", "error_code"):
+            if col not in cols:
+                c.execute("ALTER TABLE messages ADD COLUMN " + col + " TEXT NOT NULL DEFAULT ''")
+        c.execute("UPDATE messages SET status='error',error_code='server_restart',error=? WHERE status='streaming'",
+                  ("The Gaia server restarted before this response completed. Regenerate to try again.",))
 
     @app.teardown_appcontext
     def close(_):
@@ -270,7 +293,7 @@ def create_app(cfg=None):
     @app.post("/api/logout")
     def logout():
         for j in list(jobs.values()):
-            if not j.done:
+            if not j.done and j.kind == "pull":
                 j.cancel()
         session.clear()
         return jsonify(ok=True)
@@ -278,7 +301,11 @@ def create_app(cfg=None):
     @app.get("/api/chats")
     def chats():
         q = request.args.get("q", "")[:200]
-        return jsonify([dict(r) for r in db().execute("SELECT * FROM chats WHERE title LIKE ? OR id IN (SELECT chat_id FROM messages WHERE content LIKE ?) ORDER BY updated DESC", ("%" + q + "%", "%" + q + "%"))])
+        rows = [dict(r) for r in db().execute("SELECT chats.*,(SELECT status FROM messages WHERE id=chats.leaf) AS response_status FROM chats WHERE title LIKE ? OR id IN (SELECT chat_id FROM messages WHERE content LIKE ?) ORDER BY updated DESC", ("%" + q + "%", "%" + q + "%"))]
+        with lock:
+            for c in rows:
+                c["active_job"] = next((j.id for j in jobs.values() if j.chat == c["id"] and not j.done), None)
+        return jsonify(rows)
 
     @app.post("/api/chats")
     def new_chat():
@@ -303,8 +330,17 @@ def create_app(cfg=None):
 
     @app.get("/api/chats/<cid>")
     def get_chat(cid):
-        c = chat(cid)
-        c["messages"] = chain(cid, c["leaf"])
+        # Pair the job snapshot and branch consistently with generate(). A
+        # reconnect reads saved history plus the worker's latest partial text.
+        with lock:
+            c = chat(cid)
+            c["messages"] = chain(cid, c["leaf"])
+            j = next((j for j in jobs.values() if j.chat == cid and not j.done), None)
+            c["active_job"] = j.id if j else None
+            if j:
+                for m in c["messages"]:
+                    if m["id"] == j.message_id and m["status"] == "streaming":
+                        m["content"] = j.text
         # Leaves expose alternate edits and regenerations without losing history.
         c["branches"] = [dict(r) for r in db().execute("SELECT id,content,created FROM messages WHERE chat_id=? AND id NOT IN (SELECT parent_id FROM messages WHERE parent_id IS NOT NULL) ORDER BY created", (cid,))]
         return jsonify(c)
@@ -440,6 +476,7 @@ def create_app(cfg=None):
             for did in dropped:
                 db().execute("UPDATE messages SET trimmed=1 WHERE id=?", (did,))
             aid = uid()
+            j.message_id = aid
             db().execute("INSERT INTO messages(id,chat_id,role,content,parent_id,status,created) VALUES(?,?,'assistant','',?,'streaming',?)", (aid, cid, mid, now()))
             title = c["title"]
             if title == "New conversation":
@@ -456,6 +493,7 @@ def create_app(cfg=None):
 
     def run_chat(j, c, msgs, opts, aid, est, first):
         text, count, prompt, status = "", 0, est, "complete"
+        err, code, saved = "", "", now()
         try:
             co, r = wire("/api/chat", {"model": c["model"], "messages": msgs, "options": opts, "stream": True}, j)
             finished = False
@@ -470,6 +508,14 @@ def create_app(cfg=None):
                     s = v.get("message", {}).get("content", "")
                     if s:
                         text += s
+                        j.text = text
+                        # Checkpoint at most once a second; no browser is needed
+                        # for progress to survive a later server interruption.
+                        if now() - saved >= 1:
+                            with app.app_context():
+                                db().execute("UPDATE messages SET content=?,tokens=? WHERE id=?", (text, tokens(text), aid))
+                                db().commit()
+                            saved = now()
                         j.emit("token", content=s)
                     # Reasoning models may spend time before returning content.
                     if v.get("message", {}).get("thinking"):
@@ -486,16 +532,21 @@ def create_app(cfg=None):
         except Exception as e:
             if not j.stopped:
                 status = "error"
-                j.emit("error", error=str(e) if isinstance(e, ValueError) else "Ollama connection interrupted. Check that Ollama is running.")
+                code, err = failure(e)
+                app.logger.warning("Generation %s failed (%s): %s", j.id, code, err)
+                j.emit("error", error=err, code=code)
         finally:
             if j.stopped:
                 status = "stopped"
-            with app.app_context():
-                db().execute("UPDATE messages SET content=?,tokens=?,status=? WHERE id=?", (text, count or tokens(text), status, aid))
-                db().execute("UPDATE chats SET prompt_tokens=?,used_tokens=?,updated=? WHERE id=?", (prompt, prompt + (count or tokens(text)), now(), c["id"]))
-                db().commit()
-            j.emit("done", status=status, prompt_tokens=prompt, eval_count=count)
-            j.finish()
+            # Publish completion and its saved result together. A reconnect
+            # must never replay tokens onto an already-complete message.
+            with lock:
+                with app.app_context():
+                    db().execute("UPDATE messages SET content=?,tokens=?,status=?,error=?,error_code=? WHERE id=?", (text, count or tokens(text), status, err, code, aid))
+                    db().execute("UPDATE chats SET prompt_tokens=?,used_tokens=?,updated=? WHERE id=?", (prompt, prompt + (count or tokens(text)), now(), c["id"]))
+                    db().commit()
+                j.emit("done", status=status, prompt_tokens=prompt, eval_count=count)
+                j.finish()
         if first and text and status == "complete":
             # A second, short request titles only the first exchange. Manual
             # renames win because the update compares against the initial title.
@@ -533,7 +584,9 @@ def create_app(cfg=None):
                     if end:
                         break
             finally:
-                if not j.done:
+                # Chat workers outlive all readers. Stop is an explicit write;
+                # pull readers retain their pause-on-disconnect behavior.
+                if not j.done and j.kind == "pull":
                     j.cancel()
         return Response(stream(), mimetype="application/x-ndjson", headers={"X-Accel-Buffering": "no", "Cache-Control": "no-store"})
 
@@ -698,7 +751,9 @@ def create_app(cfg=None):
                     db().execute("INSERT INTO chats(id,title,model,system,temp,num_ctx,leaf,created,updated) VALUES(?,?,?,?,?,?,?,?,?)", (cm[a["id"]], str(a["title"])[:120], str(a.get("model", ""))[:200], str(a.get("system", ""))[:32000], max(0, min(2, float(a.get("temp", .7)))), ctx, mm.get(a.get("leaf")), now(), now()))
                 for a in b["messages"]:
                     txt = str(a["content"])[:200000]
-                    db().execute("INSERT INTO messages(id,chat_id,role,content,tokens,parent_id,status,created) VALUES(?,?,?,?,?,?,?,?)", (mm[a["id"]], cm[a["chat_id"]], a["role"], txt, tokens(txt), mm.get(a.get("parent_id")), "complete", now()))
+                    status = a.get("status", "complete")
+                    status = status if status in ("complete", "stopped", "error") else "stopped"
+                    db().execute("INSERT INTO messages(id,chat_id,role,content,tokens,parent_id,status,error,error_code,created) VALUES(?,?,?,?,?,?,?,?,?,?)", (mm[a["id"]], cm[a["chat_id"]], a["role"], txt, tokens(txt), mm.get(a.get("parent_id")), status, str(a.get("error", ""))[:1200], str(a.get("error_code", ""))[:80], now()))
                 for a, bs, aid in pics:
                     fn = aid + ".jpg"
                     path = p / "images" / fn

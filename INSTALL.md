@@ -135,3 +135,21 @@ python3 -m venv .venv
 ```
 
 Windows: use `py -3 -m venv .venv` and `.venv\Scripts\python.exe` for the remaining commands. Set a password only on a fresh install or when intentionally resetting it. Existing environments can run `app.py` directly after setup, including for offline restarts; `install.py` checks requirements through pip on each invocation.
+
+
+## Responses while the site is closed
+
+Generation runs inside the Gaia server. Closing a tab or the installed PWA,
+reloading, signing out, and browser connection failures leave a chat response
+running. Return to Gaia to discover and reconnect to a running response, or open
+the saved conversation to read a completed one. Use **Stop** to cancel it.
+Failure cards retain the reason and any saved partial text, with a retry action.
+
+Keep Gaia and Ollama running on the host. If you started `python3 install.py`
+in a terminal, closing that server terminal or pressing Ctrl+C can stop Gaia;
+closing the browser is different. Use your existing `chat.service` for background
+hosting. This update does not rewrite that service, its environment, or `GAIA_DATA`.
+A server restart interrupts active jobs; they report the restart when you return.
+Wait for active responses to finish, or press **Stop**, before restarting to update.
+The SQLite migration adds failure-detail columns automatically; back up first as
+explained above. No password reset or frontend build is needed to use the release.

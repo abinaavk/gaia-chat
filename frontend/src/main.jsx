@@ -60,12 +60,13 @@ function App() {
   const [toast, setToast] = useState(null), [confirm, setConfirm] = useState(null), [rename, setRename] = useState(null), [edit, setEdit] = useState(null);
   const [pick, setPick] = useState(false), [theme, setTheme] = useState(localStorage.getItem('gaia-theme') || 'system'), [menu, setMenu] = useState(false), [install, setInstall] = useState(null);
   const drafts = useRef(new Map()), epoch = useRef(0);
+  const [reconnect, setReconnect] = useState('');
   const input = useRef(), file = useRef(), bottom = useRef(), pane = useRef(), near = useRef(true), active = useRef(null), liveJob = useRef(null), importFile = useRef();
   const notify = useCallback((msg, kind = 'error') => setToast({ msg, kind, id: Date.now() }), []);
   useEffect(() => { if (!toast) return; const t = setTimeout(() => setToast(null), 6500); return () => clearTimeout(t); }, [toast]);
   useEffect(() => {
     const media = matchMedia('(prefers-color-scheme: dark)');
-    const apply = () => { const dark = theme === 'dark' || theme === 'system' && media.matches; document.documentElement.dataset.theme = dark ? 'dark' : 'light'; document.querySelector('meta[name="theme-color"]').content = dark ? '#232421' : '#f8f7f3'; };
+    const apply = () => { const dark = theme === 'dark' || theme === 'system' && media.matches; document.documentElement.dataset.theme = dark ? 'dark' : 'light'; document.querySelector('meta[name="theme-color"]').content = dark ? '#202623' : '#faf8f4'; };
     apply(); media.addEventListener('change', apply); localStorage.setItem('gaia-theme', theme);
     return () => media.removeEventListener('change', apply);
   }, [theme]);
@@ -84,7 +85,7 @@ function App() {
   const clearPrivate = useCallback(() => {
     // Invalidate in-flight reads as well as removing the visible workspace.
     // A late response must not bring a conversation back after sign-out.
-    epoch.current++; active.current = null; liveJob.current = null; drafts.current.clear();
+    epoch.current++; history.replaceState(null, '', location.pathname + location.search); setReconnect(''); active.current = null; liveJob.current = null; drafts.current.clear();
     setAuth(false); setCs([]); setChat(null); setText(''); setImages([]); setEdit(null);
     setModels([]); setModel(''); setVision(false); setOpts(defaults); setPage('chat');
     setSearch(false); setQuery(''); setResults([]); setPrefs(false); setPick(false);
@@ -99,14 +100,24 @@ function App() {
     if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
     return () => { window.removeEventListener('gaia:unauthorized', out); window.removeEventListener('beforeinstallprompt', ins); };
   }, [notify, clearPrivate]);
-  const list = useCallback(async () => { const seq = epoch.current; try { const rows = await api('/chats'); if (seq === epoch.current) setCs(rows); } catch (e) { if (seq === epoch.current) notify(e.message); } }, [notify]);
+  const list = useCallback(async () => { const seq = epoch.current; try { const rows = await api('/chats'); if (seq === epoch.current) { setCs(rows); return rows; } } catch (e) { if (seq === epoch.current) notify(e.message); } }, [notify]);
   const loadModels = useCallback(async () => {
     const seq = epoch.current; setModelLoad(true);
     try { const ms = await api('/models'); if (seq !== epoch.current) return; setModels(ms); setModelErr(''); setModel(old => ms.some(m => m.name === old) ? old : ms[0]?.name || ''); }
     catch (e) { if (seq === epoch.current) { setModelErr(e.message); setModels([]); } }
     finally { if (seq === epoch.current) setModelLoad(false); }
   }, []);
-  useEffect(() => { if (auth) { list(); loadModels(); } }, [auth, list, loadModels]);
+  useEffect(() => {
+    if (!auth) return;
+    const seq = epoch.current;
+    list().then(rows => {
+      if (seq !== epoch.current || active.current) return;
+      const saved = location.hash.match(/^#chat=([a-f0-9]{32})$/)?.[1];
+      const c = rows?.find(c => c.id === saved) || rows?.find(c => c.active_job);
+      if (c) open(c.id);
+    });
+    loadModels();
+  }, [auth, list, loadModels]);
   useEffect(() => {
     setVision(false); let cancelled = false;
     if (model) api('/models/show?name=' + encodeURIComponent(model)).then(v => { if (!cancelled) setVision(v.capabilities?.includes('vision')); }).catch(() => {});
@@ -116,6 +127,7 @@ function App() {
   useEffect(() => { if (input.current) { input.current.style.height = 'auto'; input.current.style.height = Math.min(input.current.scrollHeight, 190) + 'px'; } }, [text, edit]);
   const fresh = () => {
     if (busy) return;
+    history.replaceState(null, '', location.pathname + location.search);
     keepDraft(); const d = restoreDraft('new'); if (d?.model) setModel(d.model);
     active.current = null; setChat(null); setLoading(false); setAway(false); setOpts(d?.opts || defaults); setPage('chat'); setPick(false); setPrefs(false); if (innerWidth < 900) setSide(false); setTimeout(() => input.current?.focus(), 30);
   };
@@ -128,7 +140,7 @@ function App() {
     if (busy) return;
     const seq = epoch.current; keepDraft();
     active.current = id; setPage('chat'); setLoading(true); if (innerWidth < 900) setSide(false);
-    try { const c = await api('/chats/' + id); if (active.current !== id || seq !== epoch.current) return; setChat(c); restoreDraft(id); setAway(false); setOpts({ system: c.system, temp: c.temp, num_ctx: c.num_ctx }); setModel(c.model || models[0]?.name || ''); near.current = true; setTimeout(() => bottom.current?.scrollIntoView(), 50); }
+    try { const c = await api('/chats/' + id); if (active.current !== id || seq !== epoch.current) return; setChat(c); history.replaceState(null, '', '#chat=' + id); if (c.active_job) followChat(id, c.active_job, seq); restoreDraft(id); setAway(false); setOpts({ system: c.system, temp: c.temp, num_ctx: c.num_ctx }); setModel(c.model || models[0]?.name || ''); near.current = true; setTimeout(() => bottom.current?.scrollIntoView(), 50); }
     catch (e) { if (seq === epoch.current && active.current === id) notify(e.message); } finally { if (seq === epoch.current && active.current === id) setLoading(false); }
   };
   // Capability checks happen in both layers. The UI helps the user choose;
@@ -145,35 +157,65 @@ function App() {
     try { if (chat) { const c = await patch('/chats/' + chat.id, { model: n }); if (seq !== epoch.current) return; setChat(c); } setModel(n); setPick(false); if (n !== model) setImages([]); }
     catch (e) { notify(e.message); }
   };
-  // The worker owns inference, while this reader only paints tokens. Stop
-  // calls the cancellation route so closing a UI stream is not the only signal.
+  // Replay starts at the first event, so reset only the streaming message.
+  // A failed reader retries observation; it never sends a cancellation write.
+  const followChat = async (cid, id, seq) => {
+    if (liveJob.current === id) return;
+    liveJob.current = id; setJob(id); setBusy(true); setThinking(true);
+    const current = () => seq === epoch.current && active.current === cid && liveJob.current === id;
+    while (current()) {
+      try {
+        const c = await api('/chats/' + cid);
+        if (!current()) return;
+        setReconnect('');
+        if (!c.active_job) { setChat(c); break; }
+        setChat({ ...c, messages: c.messages.map(m => m.status === 'streaming' ? { ...m, content: '' } : m) });
+        await stream(id, v => {
+          if (!current()) return;
+          if (v.type === 'token') {
+            setThinking(false);
+            setChat(c => c && ({ ...c, messages: c.messages.map(m => m.id === c.leaf ? { ...m, content: m.content + v.content } : m) }));
+          }
+          if (v.type === 'error') notify(v.error);
+          if (v.type === 'done') setThinking(false);
+        });
+        if (!current()) return;
+        const done = await api('/chats/' + cid);
+        if (!current()) return;
+        setChat(done);
+        if (!done.active_job) break;
+      } catch (e) {
+        if (!current()) return;
+        setReconnect(e.message);
+      }
+      await new Promise(resolve => setTimeout(resolve, 2000));
+    }
+    if (current()) {
+      liveJob.current = null; setJob(null); setBusy(false); setThinking(false); setReconnect('');
+      list(); requestAnimationFrame(() => input.current?.focus());
+    }
+  };
   const send = async (e, regen = null) => {
     e?.preventDefault(); if (busy || loading || (!text.trim() && !images.length && !regen)) return;
     if (!model || !models.some(m => m.name === model)) { notify('Install and select a model to start chatting.'); return; }
     const seq = epoch.current, key = chat?.id || 'new';
-    setBusy(true); setAway(false); near.current = true; let cid = chat?.id, id;
+    setBusy(true); setAway(false); near.current = true; let cid = chat?.id;
     try {
       if (!cid) { const c = await post('/chats', { model }); cid = c.id; await patch('/chats/' + cid, opts); if (seq !== epoch.current) return; active.current = cid; }
-      // Parent identifiers express a branch; no earlier turn is overwritten.
       const payload = regen ? { regenerate: regen } : { content: text, images: images.map(({ name, data }) => ({ name, data })), ...(edit ? { parent_id: edit.parent_id } : {}) };
-      const res = await post('/chats/' + cid + '/generate', payload); id = res.job;
-      if (seq !== epoch.current) { await post('/jobs/' + id + '/cancel').catch(() => {}); return; }
-      liveJob.current = id; setJob(id); setThinking(true);
-      // Regenerating an answer must not consume an unrelated composer draft.
+      const res = await post('/chats/' + cid + '/generate', payload);
+      if (seq !== epoch.current) return;
+      history.replaceState(null, '', '#chat=' + cid);
       if (!regen) { drafts.current.delete(key); setText(''); setImages([]); setEdit(null); }
-      const c = await api('/chats/' + cid); if (seq !== epoch.current) return; setChat({ ...c, messages: c.messages.map((m, i) => i === c.messages.length - 1 ? { ...m, content: '' } : m) }); await list();
-      await stream(id, v => {
-        if (seq !== epoch.current) return;
-        if (v.type === 'token') { setThinking(false); setChat(c => c && ({ ...c, messages: c.messages.map((m, i) => i === c.messages.length - 1 ? { ...m, content: m.content + v.content } : m) })); }
-        if (v.type === 'error') notify(v.error);
-        if (v.type === 'done') setThinking(false);
-      });
-    } catch (e) { if (seq === epoch.current) notify(e.message); if (id) await post('/jobs/' + id + '/cancel').catch(() => {}); }
-    finally {
-      if (cid && seq === epoch.current) {
-        try { const c = await api('/chats/' + cid); if (seq === epoch.current) { setChat(c); active.current = cid; await list(); } } catch {}
+      list(); followChat(cid, res.job, seq);
+    } catch (e) {
+      if (seq !== epoch.current) return;
+      notify(e.message); setBusy(false);
+      // If the POST response was lost, rediscover its accepted job before
+      // allowing another send. The original draft remains available.
+      if (cid) {
+        try { const c = await api('/chats/' + cid); if (seq === epoch.current) { setChat(c); if (c.active_job) { if (!regen) { setText(''); setImages([]); setEdit(null); drafts.current.delete(key); } followChat(cid, c.active_job, seq); } } } catch {}
       }
-      if (seq === epoch.current) { liveJob.current = null; setJob(null); setBusy(false); setThinking(false); requestAnimationFrame(() => input.current?.focus()); }
     }
   };
   const stop = async () => { if (job) { try { await post('/jobs/' + job + '/cancel'); } catch (e) { notify(e.message); } } };
@@ -202,7 +244,7 @@ function App() {
       <div className="sidebar-brand"><button className="brand" onClick={() => !busy && fresh()}><Mark small/><span>gaia<span className="brand-dot">.</span></span></button><IconBtn label="Close sidebar" onClick={() => setSide(false)}><PanelLeftClose size={18}/></IconBtn></div>
       <button aria-keyshortcuts="Control+Shift+O Meta+Shift+O" className="new-chat" onClick={fresh} disabled={busy}><Plus size={18}/><span>New conversation</span><kbd>Ctrl ⇧ O</kbd></button>
       <button aria-keyshortcuts="Control+K Meta+K" className="search-btn" onClick={() => setSearch(true)}><Search size={17}/><span>Search conversations</span><kbd>Ctrl K</kbd></button>
-      <div className="chat-nav"><div className="nav-label">YOUR CONVERSATIONS</div>{cs.length === 0 ? <div className="sidebar-empty"><MessageCircle size={21}/><p>Your next idea starts here.</p><span>Conversations will appear<br/>as you make them.</span></div> : <nav>{cs.map(c => { const g = group(c.updated), head = g !== prevGroup; prevGroup = g; return <React.Fragment key={c.id}>{head && <div className="date-label">{g}</div>}<div className={cn('chat-link', chat?.id === c.id && page === 'chat' && 'selected')}><button disabled={busy} onClick={() => open(c.id)} title={c.title}><MessageCircle size={14}/><span>{c.title}</span></button><div className="chat-tools"><IconBtn label={'Rename ' + c.title} disabled={busy} onClick={() => setRename(c)}><Pencil size={13}/></IconBtn><IconBtn label={'Delete ' + c.title} disabled={busy} onClick={() => setConfirm({ title: 'Delete this conversation?', text: 'This will remove “' + c.title + '” and all its branches and attachments.', action: async () => { await api('/chats/' + c.id, { method: 'DELETE' }); if (chat?.id === c.id) { const d = restoreDraft('new'); setChat(null); active.current = null; setOpts(d?.opts || defaults); if (d?.model) setModel(d.model); } drafts.current.delete(c.id); list(); } })}><Trash2 size={13}/></IconBtn></div></div></React.Fragment>; })}</nav>}</div>
+      <div className="chat-nav"><div className="nav-label">YOUR CONVERSATIONS</div>{cs.length === 0 ? <div className="sidebar-empty"><MessageCircle size={21}/><p>Your next idea starts here.</p><span>Conversations will appear<br/>as you make them.</span></div> : <nav>{cs.map(c => { const g = group(c.updated), head = g !== prevGroup; prevGroup = g; return <React.Fragment key={c.id}>{head && <div className="date-label">{g}</div>}<div className={cn('chat-link', chat?.id === c.id && page === 'chat' && 'selected')}><button disabled={busy} onClick={() => open(c.id)} title={c.title}><MessageCircle size={14}/><span>{c.title}</span>{c.active_job ? <Loader2 size={12} className="spin" aria-label="Generating"/> : c.response_status === 'error' ? <AlertCircle size={12} className="failed-dot" aria-label="Response failed"/> : null}</button><div className="chat-tools"><IconBtn label={'Rename ' + c.title} disabled={busy} onClick={() => setRename(c)}><Pencil size={13}/></IconBtn><IconBtn label={'Delete ' + c.title} disabled={busy} onClick={() => setConfirm({ title: 'Delete this conversation?', text: 'This will remove “' + c.title + '” and all its branches and attachments.', action: async () => { await api('/chats/' + c.id, { method: 'DELETE' }); if (chat?.id === c.id) { const d = restoreDraft('new'); setChat(null); active.current = null; setOpts(d?.opts || defaults); if (d?.model) setModel(d.model); } drafts.current.delete(c.id); list(); } })}><Trash2 size={13}/></IconBtn></div></div></React.Fragment>; })}</nav>}</div>
       <div className="sidebar-bottom"><button className={cn('models-nav', page === 'models' && 'selected')} onClick={() => { setPage('models'); if (innerWidth < 900) setSide(false); }}><Cpu size={18}/><span>Model library</span><span className="count">{models.length}</span></button><div className="local-card"><span className={cn('status-dot', modelErr && 'offline')}/><div><strong>{modelErr ? 'Ollama disconnected' : 'Everything stays local'}</strong><span>{modelErr ? 'Open library to reconnect' : 'A private space, powered by you'}</span></div><ShieldCheck size={16}/></div>
       <div className="account"><div className="avatar"><Leaf size={16}/></div><div><strong>Personal workspace</strong><span>Just you & your ideas</span></div><div className="account-menu-wrap"><IconBtn label="Workspace menu" onClick={() => setMenu(!menu)} aria-expanded={menu}><MoreHorizontal size={18}/></IconBtn>{menu && <><div className="dismiss" onClick={() => setMenu(false)}/><div className="workspace-menu"><div className="menu-title">Appearance</div><div className="themes">{[['light', Sun], ['dark', Moon], ['system', Monitor]].map(([n, I]) => <button className={theme === n ? 'on' : ''} key={n} onClick={() => setTheme(n)} aria-label={n + ' theme'} title={n + ' theme'}><I size={16}/></button>)}</div><button onClick={exportAll}><Download size={15}/> Export conversations</button><button onClick={() => { importFile.current.click(); setMenu(false); }}><Upload size={15}/> Import conversations</button>{install && <button onClick={async () => { await install.prompt(); setInstall(null); }}><Download size={15}/> Install Gaia app</button>}<div className="menu-rule"/><button onClick={logout}><LogOut size={15}/> Sign out</button></div></>}</div></div></div>
     </aside>
@@ -214,7 +256,9 @@ function App() {
       {chat.messages.map((m, i) => <motion.article key={m.id} initial={{ opacity: 0, y: 5 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: .18 }} className={cn('message', m.role, m.trimmed && 'trimmed')}>
         <div className="message-label">{m.role === 'assistant' ? <><Mark small/><span>Gaia</span><small>{nameOf(chat.model)}</small></> : <><div className="user-dot">Y</div><span>You</span></>}{m.trimmed === 1 && <span className="trim-tag">Outside current context</span>}</div>
         {m.attachments?.length > 0 && <div className="message-images">{m.attachments.map(a => <a key={a.id} href={'/api/attachments/' + a.id} target="_blank" rel="noreferrer"><img alt={a.name} src={'/api/attachments/' + a.id}/></a>)}</div>}
-        <div className="message-body">{m.content ? <Markdown text={m.content}/> : busy && i === chat.messages.length - 1 ? <div className="thinking"><span/><span/><span/><small>{thinking ? 'Thinking it through' : 'Getting started'}</small></div> : <span className="muted">{m.status === 'error' ? 'Response interrupted. Try regenerating.' : 'No response generated.'}</span>}</div>
+        <div className="message-body">{m.content ? <Markdown text={m.content}/> : busy && i === chat.messages.length - 1 ? <div className="thinking"><span/><span/><span/><small>{thinking ? 'Thinking it through' : 'Getting started'}</small></div> : <span className="muted">{m.status === 'error' ? 'No complete response.' : m.status === 'stopped' ? 'You stopped this response.' : 'No response generated.'}</span>}</div>
+        {m.role === 'assistant' && m.status === 'error' && <div className="response-error" role="alert"><AlertCircle size={18}/><div><strong>Response failed</strong><p>{m.error || 'This response was interrupted before failure details were available. Regenerate to try again.'}</p><small>{{ ollama_error: 'Ollama reported a problem', ollama_offline: 'Ollama unavailable', timeout: 'Response timed out', invalid_stream: 'Invalid model response', connection_lost: 'Ollama connection lost', server_restart: 'Server restarted' }[m.error_code] || 'Response interrupted'}</small>{!busy && <button className="btn" onClick={() => send(null, m.parent_id)}><RotateCcw size={14}/> Try this response again</button>}</div></div>}
+        {m.role === 'assistant' && m.status === 'complete' && <div className="response-state"><Check size={12}/> Complete</div>}
         {!busy && <div className="message-actions"><IconBtn label="Copy message" onClick={() => copy(m.content)}><Copy size={14}/></IconBtn>{m.role === 'user' ? <IconBtn label="Edit and branch" onClick={() => editMsg(m)}><Pencil size={14}/></IconBtn> : <IconBtn label="Regenerate response" onClick={() => send(null, m.parent_id)}><RotateCcw size={14}/></IconBtn>}{m.status === 'stopped' && <span>Stopped</span>}{m.role === 'assistant' && m.tokens > 0 && <span>{fmt(m.tokens)} tokens</span>}</div>}
       </motion.article>)}
       {!busy && chat.branches?.length > 1 && <div className="branches"><span>Conversation branch</span><select aria-label="Conversation branch" value={chat.leaf || ''} onChange={e => branch(e.target.value)}>{chat.branches.map((b, i) => <option value={b.id} key={b.id}>{i + 1} · {b.content.slice(0, 45) || 'Empty response'}</option>)}</select></div>}
@@ -223,6 +267,7 @@ function App() {
     <div className={cn('composer-area', drag && 'dragging')} onDragOver={e => { e.preventDefault(); setDrag(true); }} onDragLeave={e => { if (!e.currentTarget.contains(e.relatedTarget)) setDrag(false); }} onDrop={e => { e.preventDefault(); setDrag(false); if (!busy) addFiles(e.dataTransfer.files); }}>
       <div className="composer-width">{away && chat?.messages?.length > 0 && <div className="latest-wrap"><button className="latest-btn" onClick={() => { near.current = true; setAway(false); bottom.current?.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' }); }}><ArrowDown size={14}/> Jump to latest</button></div>}{modelErr && <div className="connection-note"><AlertCircle size={15}/><span>Ollama is offline. Start it on your server, then retry.</span><button disabled={modelLoad} onClick={loadModels}><RotateCcw size={13} className={modelLoad ? 'spin' : ''}/>{modelLoad ? 'Checking…' : 'Retry'}</button><button onClick={() => setPage('models')}>Open library <ArrowRight size={13}/></button></div>}
       {!modelErr && !modelLoad && !models.length && <div className="connection-note"><Cpu size={15}/><span>Your workspace is ready. Add your first model to begin.</span><button onClick={() => setPage('models')}>Find a model <ArrowRight size={13}/></button></div>}
+      {busy && <div className={cn('run-status', reconnect && 'reconnecting')} role="status"><Loader2 size={17} className="spin"/><div><strong>{reconnect ? 'Reconnecting to your response' : 'Generating on your server'}</strong><span>{reconnect ? 'The connection dropped. Retrying automatically; the server may still be working.' : 'You can close this site. Come back to find your response here.'}</span></div><button type="button" onClick={stop}>Stop</button></div>}
       <div className="sr-only" role="status">{busy ? "Gaia is generating a response." : "Ready for your message."}</div>
       <span id="composer-keys" className="sr-only">Enter sends your message. Shift+Enter adds a new line.</span><form className="composer" onSubmit={send}>
         {drag && <div className="drop-target"><ImagePlus size={24}/>{vision ? 'Drop images here' : 'Choose a vision model for images'}</div>}
