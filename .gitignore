@@ -18,3 +18,17 @@ release/
 .DS_Store
 venv/
 ollama-setup.log
+
+# Local credentials and runtime files
+!.env.example
+!.env.*.example
+*.key
+*.pem
+*.py[cod]
+*.db-*
+*.sqlite
+*.sqlite3
+*.sqlite-*
+*.sqlite3-*
+*.log
+*.bak
