@@ -80,7 +80,7 @@ curl -fsS --noproxy '*' --retry 10 --retry-connrefused --retry-delay 1 --retry-m
 
 Expect `HTTP 200`. Then verify login with the existing password and a real model conversation. If HTTP fails, inspect `sudo journalctl -u chat.service -b -n 80 --no-pager` and your configured error log. Check the effective command with `systemctl show chat.service --no-pager -p ExecStart -p DropInPaths`. An ATS deployment can regenerate its main unit; keep Gaia's command in a drop-in and recheck after redeployment.
 
-You can retain Gunicorn instead; see [the single-worker factory command](README.md#server-startup-and-existing-gunicorn-services). Do not use `app:app`, multiple workers, or the default Gunicorn control socket on a read-only home. Never point the service at `~/ats/app.py`: Gaia's `app.py`, `auth.py`, and `core.py` must resolve from the Gaia checkout.
+You can retain Gunicorn instead; see [the single-worker factory command](#server-startup-and-existing-gunicorn-services). Do not use `app:app`, multiple workers, or the default Gunicorn control socket on a read-only home. Never point the service at `~/ats/app.py`: Gaia's `app.py`, `auth.py`, and `core.py` must resolve from the Gaia checkout.
 
 ## Access from another computer
 
@@ -90,7 +90,7 @@ Gaia and Ollama bind to localhost by default. On the computer with your browser,
 ssh -N -L 18080:127.0.0.1:8080 abi@abi-pi
 ```
 
-Open **http://127.0.0.1:18080** on that computer. SSH access must already work. For phones, use a private HTTPS reverse proxy as described in the README. Keep Ollama's port 11434 private.
+Open **http://127.0.0.1:18080** on that computer. SSH access must already work. For phones, use the [private HTTPS reverse proxy](#nginx-https-proxy). Keep Ollama's port 11434 private.
 
 ## Updates and backups
 
@@ -153,3 +153,63 @@ A server restart interrupts active jobs; they report the restart when you return
 Wait for active responses to finish, or press **Stop**, before restarting to update.
 The SQLite migration adds failure-detail columns automatically; back up first as
 explained above. No password reset or frontend build is needed to use the release.
+
+
+## Server startup and existing Gunicorn services
+
+The standard launcher is `python app.py` from the activated environment. It
+starts production Waitress with one process and 12 threads; no Gunicorn is
+needed. Stop any existing service occupying port 8080 before trying it.
+
+If you already use Gunicorn on Linux, Gaia exports an application factory,
+`create_app`, rather than a module-level `app` object. From the repository root,
+with the same virtual environment and `GAIA_DATA` used for password setup:
+
+```sh
+python -m gunicorn --bind 127.0.0.1:8080 --workers 1 --worker-class gthread --threads 12 --timeout 300 --no-control-socket 'app:create_app()'
+```
+
+Gunicorn is optional and is not in Gaia's requirements. Install it separately
+if needed: `python -m pip install 'gunicorn>=25.1,<28'`. The command above was
+verified with Gunicorn 27.0.1. Keep the quotes around `app:create_app()` in a shell.
+Run exactly **one worker**: generation jobs and their cancellation sockets live
+in memory, so multiple processes can send event/Stop requests to a worker that
+does not own the job. Threads allow streaming and cancellation concurrently.
+
+Gunicorn's [control socket settings](https://gunicorn.org/reference/settings/#control_socket_disable)
+document `--no-control-socket` (25.1+). This avoids its default write to
+`~/.gunicorn`, which fails when a service makes the home directory read-only.
+It does not change Gaia's data directory permissions. `--worker-tmp-dir` only
+controls Gunicorn's worker temporary files; it does not relocate that socket.
+
+For an existing systemd service, change its `ExecStart` to the corrected command
+using the absolute path to `.venv/bin/python`, and set `WorkingDirectory` to
+the absolute repository directory. Alternatively, use that Python executable
+with the absolute path to `app.py` for Waitress. After editing, run
+`sudo systemctl daemon-reload` and restart your existing unit. Keep the existing
+`GAIA_DATA` path so your password and conversations are preserved; do not run a
+second copy of Gaia alongside the service.
+
+If the service restricts filesystem writes, explicitly allow its persistent
+`GAIA_DATA` directory through that service's sandbox configuration. The service
+user needs write access to the directory itself for SQLite's WAL/SHM files,
+images, and the session key. Keep the rest of the home directory protected.
+Do not switch to a temporary data directory or reset your password to solve a
+server import error.
+
+## Nginx HTTPS proxy
+
+Keep Ollama on localhost. Set `GAIA_SECURE_COOKIE=1` and `GAIA_TRUST_PROXY=1` when using one trusted HTTPS reverse proxy.
+
+Example Nginx location (inside your existing HTTPS server):
+
+```nginx
+location / {
+    proxy_pass http://127.0.0.1:8080;
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_buffering off;
+    proxy_read_timeout 300s;
+    client_max_body_size 32m;
+}
+```
