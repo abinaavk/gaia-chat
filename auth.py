@@ -16,7 +16,7 @@ def data_dir():
 def set_password():
     from app import create_app
     app = create_app()
-    pw = getpass.getpass("New Gaia password (12+ characters): ")
+    pw = getpass.getpass("New Gaia Chat password (12+ characters): ")
     if len(pw) < 12:
         raise SystemExit("Use at least 12 characters.")
     if pw != getpass.getpass("Confirm password: "):

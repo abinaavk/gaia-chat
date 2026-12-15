@@ -5,10 +5,10 @@ async function login(page) {
   await page.goto('/');
   await page.getByLabel('Workspace password').fill('test-password-long');
   await page.getByRole('button', { name: 'Enter your workspace' }).click();
-  await expect(page.getByLabel('Message Gaia')).toBeVisible();
+  await expect(page.getByLabel('Message Gaia Chat')).toBeVisible();
 }
 async function send(page, text) {
-  await page.getByLabel('Message Gaia').fill(text);
+  await page.getByLabel('Message Gaia Chat').fill(text);
   const res = page.waitForResponse(r => r.url().endsWith('/generate') && r.status() === 202);
   await page.getByRole('button', { name: 'Send message', exact: true }).click();
   const response = await res;

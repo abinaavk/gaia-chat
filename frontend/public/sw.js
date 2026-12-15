@@ -1,6 +1,8 @@
 // Cache the shell only. Private chats, images, and API responses never enter
 // CacheStorage, including after sign-out or while the device is offline.
-const CACHE = 'gaia-shell-v1';
+// Renamed from 'gaia-shell-v1' for Gaia Chat; activate below deletes every
+// other cache, so installed apps drop the old-prefix shell cache too.
+const CACHE = 'gaia-chat-shell-v2';
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(['/', '/icon.svg', '/manifest.webmanifest'])));
   self.skipWaiting();

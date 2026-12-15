@@ -1,4 +1,4 @@
-"""One command prepares Gaia and runs its production server; only stdlib here."""
+"""One command prepares Gaia Chat and runs its production server; only stdlib here."""
 import argparse
 import json
 import os
@@ -53,7 +53,7 @@ def bootstrap(args):
                 with urlopen("https://bootstrap.pypa.io/get-pip.py", timeout=60) as r:
                     script.write_bytes(r.read())
                 subprocess.run([str(py), str(script)], check=True)
-    say("Installing Gaia dependencies in " + str(p))
+    say("Installing Gaia Chat dependencies in " + str(p))
     subprocess.run([str(py), "-m", "pip", "install", "-r", str(ROOT / "requirements.txt")], check=True)
     return subprocess.call([str(py), str(ROOT / "install.py"), "--prepared"] + sys.argv[1:], cwd=ROOT)
 
@@ -82,7 +82,7 @@ def check_port():
                     s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
                 s.bind(addr)
     except OSError as e:
-        raise RuntimeError("Cannot use Gaia port " + str(port) + ". Stop the existing Gaia service first, or choose another GAIA_PORT. " + str(e)) from e
+        raise RuntimeError("Cannot use Gaia Chat port " + str(port) + ". Stop the existing Gaia Chat service first, or choose another GAIA_PORT. " + str(e)) from e
 
 
 def configure():
@@ -91,7 +91,7 @@ def configure():
     app = create_app()
     with sqlite3.connect(app.config["DB"]) as db:
         row = db.execute("SELECT value FROM settings WHERE key='password'").fetchone()
-    say("Gaia data: " + str(app.config["DATA"].resolve()))
+    say("Gaia Chat data: " + str(app.config["DATA"].resolve()))
     if row and row[0]:
         say("Keeping your existing password and conversations.")
         return
@@ -118,7 +118,7 @@ def tags(base):
 
 def stop(p):
     # Only children we started belong to us. Never stop an existing Ollama app,
-    # system service, or another Gaia instance as part of installer cleanup.
+    # system service, or another Gaia Chat instance as part of installer cleanup.
     if p and p.poll() is None:
         p.terminate()
         try:
@@ -137,7 +137,7 @@ def ensure_ollama(base):
         pass
     u = urlsplit(base)
     if u.scheme != "http" or u.hostname not in ("localhost", "127.0.0.1") or u.port not in (None, 11434) or u.path not in ("", "/"):
-        raise RuntimeError("Configured OLLAMA_URL is unavailable. Start that Ollama server, then rerun; Gaia will not change its configuration.")
+        raise RuntimeError("Configured OLLAMA_URL is unavailable. Start that Ollama server, then rerun; Gaia Chat will not change its configuration.")
     cli = shutil.which("ollama")
     if not cli:
         if not sys.platform.startswith("linux"):
@@ -237,26 +237,26 @@ def launch():
         end = time.monotonic() + 30
         while time.monotonic() < end:
             if p.poll() is not None:
-                raise RuntimeError("Gaia exited during startup; see the error above.")
+                raise RuntimeError("Gaia Chat exited during startup; see the error above.")
             try:
                 with build_opener(ProxyHandler({})).open(url + "/api/session", timeout=2) as r:
                     if json.load(r).get("configured"):
-                        say("Gaia is ready: " + url + "\nSign in with your password and select a model. Stop with Ctrl+C.")
+                        say("Gaia Chat is ready: " + url + "\nSign in with your password and select a model. Stop with Ctrl+C.")
                         return p.wait()
             except (OSError, URLError, ValueError):
                 pass
             time.sleep(.25)
-        raise RuntimeError("Gaia did not pass its HTTP readiness check within 30 seconds.")
+        raise RuntimeError("Gaia Chat did not pass its HTTP readiness check within 30 seconds.")
     finally:
         stop(p)
 
 
 def main():
-    ap = argparse.ArgumentParser(description="Install dependencies, configure Gaia, prepare Ollama, and run. Rerunning keeps your data and password.")
+    ap = argparse.ArgumentParser(description="Install dependencies, configure Gaia Chat, prepare Ollama, and run. Rerunning keeps your data and password.")
     ap.add_argument("--venv", help="Existing or new virtual environment path; otherwise reuse .venv or venv")
     ap.add_argument("--model", help="Install this Ollama model; default keeps local models or installs " + STARTER)
     ap.add_argument("--skip-ollama", action="store_true", help="Skip all Ollama installation/checks/downloads (configure models later)")
-    ap.add_argument("--no-start", action="store_true", help="Prepare setup without starting Gaia")
+    ap.add_argument("--no-start", action="store_true", help="Prepare setup without starting Gaia Chat")
     ap.add_argument("--prepared", action="store_true", help=argparse.SUPPRESS)
     args = ap.parse_args()
     if sys.version_info < (3, 11):
@@ -279,7 +279,7 @@ def main():
         else:
             say("Ollama setup skipped; use Model library after starting Ollama.")
         if args.no_start:
-            say("Setup complete. Run this command again to start Gaia.")
+            say("Setup complete. Run this command again to start Gaia Chat.")
             return 0
         return launch()
     finally:

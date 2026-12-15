@@ -20,7 +20,7 @@ python3 install.py
 
 On Windows use `py -3 install.py`. A GitHub ZIP download works too: extract it, open a terminal in that folder, and run the same command. Node and Gunicorn are unnecessary; the built frontend is included.
 
-The command creates a virtual environment (or reuses `.venv` / `venv`), installs Python requirements, asks for a password only on first setup, prepares Ollama and a local model, and starts Gaia through production Waitress. It prints **Gaia is ready: http://127.0.0.1:8080** only after an HTTP readiness check. Sign in and choose an installed model to chat. Stop with Ctrl+C; run the same command again to restart. Your password and conversations are preserved.
+The command creates a virtual environment (or reuses `.venv` / `venv`), installs Python requirements, asks for a password only on first setup, prepares Ollama and a local model, and starts Gaia Chat through production Waitress. It prints **Gaia Chat is ready: http://127.0.0.1:8080** only after an HTTP readiness check. Sign in and choose an installed model to chat. Stop with Ctrl+C; run the same command again to restart. Your password and conversations are preserved.
 
 - **Linux:** if Ollama is missing, setup runs its [official installer](https://docs.ollama.com/linux), which may request sudo. If Python cannot create a virtual environment, install your distribution's `python3-venv` package first.
 - **macOS / Windows:** install [Ollama](https://ollama.com/download) once before running setup. The command reuses the running app, or starts `ollama serve` when its CLI is available.
@@ -37,7 +37,7 @@ python3 install.py --skip-ollama
 python3 install.py --no-start
 ```
 
-`--skip-ollama` starts Gaia without setting up models; chatting requires starting Ollama and installing a model later. `--no-start` prepares setup and exits. Reruns resume interrupted model downloads through Ollama's cache. A locally started Ollama child stops with this command; an existing Ollama app or system service stays running.
+`--skip-ollama` starts Gaia Chat without setting up models; chatting requires starting Ollama and installing a model later. `--no-start` prepares setup and exits. Reruns resume interrupted model downloads through Ollama's cache. A locally started Ollama child stops with this command; an existing Ollama app or system service stays running.
 
 Manual setup, background services, SSH access, updates, and recovery: **[Installation guide](INSTALL.md)**.
 
@@ -63,7 +63,7 @@ Manual setup, background services, SSH access, updates, and recovery: **[Install
 - Use the sliders icon for a per-chat system prompt, temperature, and context window. The small context ring shows the last reported prompt plus generated tokens and an estimate for your draft. Its tooltip distinguishes the real Ollama count from the next-request estimate.
 - Scroll up to read earlier messages without following new tokens; **Jump to latest** returns to the bottom. If Ollama is offline, start it on the server and use **Retry** beside the composer.
 - Responses keep generating on the server if you close the tab, reload, lose your connection, or sign out. Reopen the site to reconnect to an active response; open its conversation to read a completed answer. The current conversation URL can also be bookmarked. **Stop** is the explicit action that cancels generation: it closes the server’s upstream Ollama socket and saves the partial answer. Regenerate creates another answer branch. Editing a user message creates a new branch without deleting the original. A branch selector appears below the messages when alternatives exist.
-- Attach PNG, JPEG, or WebP files with the paperclip, by dropping them on the composer, or by pasting. Gaia checks `/api/show` capabilities before enabling images. Up to four images are resized to a maximum edge of 1568 pixels, revalidated on the server, and stored as JPEG files.
+- Attach PNG, JPEG, or WebP files with the paperclip, by dropping them on the composer, or by pasting. Gaia Chat checks `/api/show` capabilities before enabling images. Up to four images are resized to a maximum edge of 1568 pixels, revalidated on the server, and stored as JPEG files.
 - Markdown supports highlighted code and Copy buttons, tables, and inline/block LaTeX. Raw HTML is not enabled.
 - Search Installed and Discover by name, task, or capability. **Clear search** / **Reset filters** recover from empty results. Open Model library for installed size, quantization, parameter count, last use, and deletion. Discover ranks an editable catalog by device fit and hides oversized models until requested. An installed model’s **Chat** button opens a new conversation using it and preserves any draft in the previous chat. Download progress is per layer. Pause disconnects the pull; Resume asks Ollama to continue using cached layers. A disconnected chat reader reconnects automatically to the same response, without starting another inference. Downloads still pause on disconnect; use Resume to continue them. Cancel stops the transfer and closes its card; cached partial blobs remain under Ollama’s control.
 - A green status panel confirms the response is running on your server; a reconnecting panel explains a lost browser connection. Completed and failed responses have distinct text and icons. A failure card stays with the answer, including partial text, the Ollama explanation or transport failure category, and **Try this response again**. For example, a model memory error suggests choosing a smaller model; a timeout or disconnected Ollama includes recovery guidance. Failure details survive reloads and JSON export/import.
@@ -71,7 +71,7 @@ Manual setup, background services, SSH access, updates, and recovery: **[Install
 
 ## Context policy
 
-`core.py` estimates text from UTF-8 bytes and counts a conservative image allowance. Actual `prompt_eval_count` and `eval_count` from Ollama are saved when available. The model’s output allowance is reserved before sending; the remaining budget includes the system prompt and a suffix of complete user/assistant turns. The oldest whole turns are removed from the model request first. Every message remains in SQLite, and excluded messages are marked **Outside current context** in the UI. If even the system prompt and latest turn do not fit, Gaia asks you to shorten the input or raise the window instead of silently discarding them.
+`core.py` estimates text from UTF-8 bytes and counts a conservative image allowance. Actual `prompt_eval_count` and `eval_count` from Ollama are saved when available. The model’s output allowance is reserved before sending; the remaining budget includes the system prompt and a suffix of complete user/assistant turns. The oldest whole turns are removed from the model request first. Every message remains in SQLite, and excluded messages are marked **Outside current context** in the UI. If even the system prompt and latest turn do not fit, Gaia Chat asks you to shorten the input or raise the window instead of silently discarding them.
 
 ## Configuration
 
@@ -85,21 +85,21 @@ Manual setup, background services, SSH access, updates, and recovery: **[Install
 | `OLLAMA_URL` | `http://127.0.0.1:11434` | Server-side Ollama address |
 | `OLLAMA_MODELS` | `~/.ollama` for disk probing | Set to the actual local Ollama model volume for accurate disk-space preflight |
 
-Run one Waitress process. Jobs and cancellation sockets live in that process, while messages, settings, login attempts, and model use are durable in SQLite. Changing the password rotates an authentication version, invalidating existing sessions. Protect the `data/` directory and your exports; local files are not encrypted by Gaia. Back up `data/` with the app stopped, or use JSON export for a portable copy.
+Run one Waitress process. Jobs and cancellation sockets live in that process, while messages, settings, login attempts, and model use are durable in SQLite. Changing the password rotates an authentication version, invalidating existing sessions. Protect the `data/` directory and your exports; local files are not encrypted by Gaia Chat. Back up `data/` with the app stopped, or use JSON export for a portable copy.
 
-Ollama should continue listening on **127.0.0.1:11434**. Do not publish that port. For access from a phone, use a private HTTPS reverse proxy to Gaia’s web port, set `GAIA_SECURE_COOKIE=1` and `GAIA_TRUST_PROXY=1`, and forward the original Host header. Leave Ollama private. The default localhost binding intentionally requires an explicit configuration change for LAN access.
+Ollama should continue listening on **127.0.0.1:11434**. Do not publish that port. For access from a phone, use a private HTTPS reverse proxy to Gaia Chat’s web port, set `GAIA_SECURE_COOKIE=1` and `GAIA_TRUST_PROXY=1`, and forward the original Host header. Leave Ollama private. The default localhost binding intentionally requires an explicit configuration change for LAN access.
 
 For the reverse-proxy example, see [Nginx HTTPS proxy](INSTALL.md#nginx-https-proxy).
 
-Writes require the same-origin `X-Request: Gaia` header. No cross-origin API access is enabled. Sign-in is limited to five attempts per remote address per 15 minutes, persisted across restarts. Behind a reverse proxy this is deliberately a shared limit unless the app receives distinct client addresses; Gaia does not blindly trust forwarded IP headers.
+Writes require the same-origin `X-Request: Gaia` header. No cross-origin API access is enabled. Sign-in is limited to five attempts per remote address per 15 minutes, persisted across restarts. Behind a reverse proxy this is deliberately a shared limit unless the app receives distinct client addresses; Gaia Chat does not blindly trust forwarded IP headers.
 
 ## PWA
 
-The browser can install Gaia when served on localhost or HTTPS. On iOS, use Share → Add to Home Screen. The service worker caches only the application shell and static assets. Authenticated APIs, private images, and chat data are never cached by the service worker. The shell may open offline; chatting and reading your stored conversations require a connection to your Gaia server.
+The browser can install Gaia Chat when served on localhost or HTTPS. On iOS, use Share → Add to Home Screen. The service worker caches only the application shell and static assets. Authenticated APIs, private images, and chat data are never cached by the service worker. The shell may open offline; chatting and reading your stored conversations require a connection to your Gaia Chat server.
 
 ## Model catalog and device fit
 
-Edit `catalog.json` to add catalog entries. Each entry includes its Ollama tag, display name, approximate download size, parameters, tags, and minimum free RAM/VRAM. These are conservative estimates for common quantizations, not hardware benchmarks. Set `OLLAMA_MODELS` to the actual disk path for accurate disk checks. Gaia reads available RAM and physical CPU cores through psutil, then tries `nvidia-smi` or `rocm-smi` for the first detected GPU. It reserves download size + 15% + 1 GB before pulling.
+Edit `catalog.json` to add catalog entries. Each entry includes its Ollama tag, display name, approximate download size, parameters, tags, and minimum free RAM/VRAM. These are conservative estimates for common quantizations, not hardware benchmarks. Set `OLLAMA_MODELS` to the actual disk path for accurate disk checks. Gaia Chat reads available RAM and physical CPU cores through psutil, then tries `nvidia-smi` or `rocm-smi` for the first detected GPU. It reserves download size + 15% + 1 GB before pulling.
 
 ## Development and verification
 
@@ -119,7 +119,7 @@ For frontend development, run `python app.py` and `npm run dev` in separate term
 
 ## Updating and backups
 
-Before updating, stop Gaia and copy the entire `data/` directory to a safe location, or export conversations from the workspace menu. The directory includes the database, image files, password hash, and session key; JSON exports include conversations and attachments but do not include credentials or appearance settings.
+Before updating, stop Gaia Chat and copy the entire `data/` directory to a safe location, or export conversations from the workspace menu. The directory includes the database, image files, password hash, and session key; JSON exports include conversations and attachments but do not include credentials or appearance settings.
 
 For a Git checkout with no local source edits:
 
@@ -128,37 +128,37 @@ git pull --ff-only
 python3 install.py
 ```
 
-On Windows, use `py -3 install.py`. For a background service, see [the update instructions](INSTALL.md#updates-and-backups). The committed `dist/` supplies the matching frontend. If you change frontend source, run `npm ci` and `npm run build` before starting Gaia. Keep your data backup when updating. This update adds failure-detail columns automatically while preserving existing chats and credentials; migrations across future releases are not guaranteed.
+On Windows, use `py -3 install.py`. For a background service, see [the update instructions](INSTALL.md#updates-and-backups). The committed `dist/` supplies the matching frontend. If you change frontend source, run `npm ci` and `npm run build` before starting Gaia Chat. Keep your data backup when updating. This update adds failure-detail columns automatically while preserving existing chats and credentials; migrations across future releases are not guaranteed.
 
 ## Troubleshooting
 
 | Symptom | What to do |
 | --- | --- |
-| `python` or `python3` is not found | Install Python 3.11 or newer, reopen the terminal, then use `python3` on macOS/Linux or `py -3` on Windows to create the environment. Activate it before running Gaia. |
+| `python` or `python3` is not found | Install Python 3.11 or newer, reopen the terminal, then use `python3` on macOS/Linux or `py -3` on Windows to create the environment. Activate it before running Gaia Chat. |
 | `Failed to find attribute 'app' in 'app'` | Replace `app:app` with `'app:create_app()'`, or use `python app.py` for Waitress. See [server startup](INSTALL.md#server-startup-and-existing-gunicorn-services). |
-| Gunicorn reports a read-only `~/.gunicorn` directory | Add `--no-control-socket` with Gunicorn 25.1+, or use `python app.py`. Gaia's persistent `GAIA_DATA` directory must still be writable. |
+| Gunicorn reports a read-only `~/.gunicorn` directory | Add `--no-control-socket` with Gunicorn 25.1+, or use `python app.py`. Gaia Chat's persistent `GAIA_DATA` directory must still be writable. |
 | Streaming or Stop intermittently returns job not found | Use one server process. With Gunicorn, use `--workers 1 --worker-class gthread --threads 12`; jobs belong to the process that created them. |
 | Python reports a missing package | Rerun `python3 install.py`; it uses the environment Python explicitly and installs requirements. Use `--venv venv` for an existing service environment. |
-| No models appear, or Ollama cannot be reached | Rerun `python3 install.py` to check Ollama and install a small starter if needed, or use Model library. Windows/macOS need a one-time Ollama installation. Gaia's default server address is `http://127.0.0.1:11434`. |
+| No models appear, or Ollama cannot be reached | Rerun `python3 install.py` to check Ollama and install a small starter if needed, or use Model library. Windows/macOS need a one-time Ollama installation. Gaia Chat's default server address is `http://127.0.0.1:11434`. |
 | `ollama serve` says the address is in use | Ollama may already be running. Check `ollama list` before starting a second server. |
-| Gaia says its frontend is missing | Restore the repository's `dist/` directory, or use Node 20.19+ to run `npm ci` followed by `npm run build`. |
-| Port 8080 is in use | Stop the other service, or set `GAIA_PORT` to an unused port before starting Gaia. On macOS/Linux: `GAIA_PORT=8081 python app.py`. On Windows Command Prompt: `set GAIA_PORT=8081`, then `python app.py`. |
-| Forgot the password | Stop Gaia, activate the environment, and run `python auth.py set-password` with the same `GAIA_DATA` setting. Start Gaia again; existing sessions are invalidated. |
+| Gaia Chat says its frontend is missing | Restore the repository's `dist/` directory, or use Node 20.19+ to run `npm ci` followed by `npm run build`. |
+| Port 8080 is in use | Stop the other service, or set `GAIA_PORT` to an unused port before starting Gaia Chat. On macOS/Linux: `GAIA_PORT=8081 python app.py`. On Windows Command Prompt: `set GAIA_PORT=8081`, then `python app.py`. |
+| Forgot the password | Stop Gaia Chat, activate the environment, and run `python auth.py set-password` with the same `GAIA_DATA` setting. Start Gaia Chat again; existing sessions are invalidated. |
 | Sign-in is rate limited | Wait 15 minutes before trying again. Attempts persist across app restarts. |
 | Responses are slow or memory runs out | Choose a smaller model, close other memory-heavy apps, or lower the per-chat context window. Fit ratings are estimates. |
 | Images cannot be attached | Select an installed vision-capable model. Text-only models cannot accept image attachments. |
 | A long conversation exceeds its context | Lower the amount of input or choose a model/window that fits your device. Older turns can be excluded from the model request while remaining saved in the chat. |
-| A phone cannot open the app | `127.0.0.1` refers to the phone itself. Configure private HTTPS access to the Gaia server as described above; keep Ollama's port private. |
+| A phone cannot open the app | `127.0.0.1` refers to the phone itself. Configure private HTTPS access to the Gaia Chat server as described above; keep Ollama's port private. |
 
 ## Known limits
 
 - Hardware fit, token preflight, download sizes, and image token cost are estimates. They vary with model templates, context size, quantization, other processes, and Ollama versions. Actual inference and GPU performance need verification on the target device.
-- Single-user, single-process deployment. Closing the site does not stop inference, but the Gaia server and Ollama must remain running. Server restarts, host shutdown/sleep, model failures, or the 120-second upstream inactivity timeout can interrupt a response. Jobs do not resume after a server restart: saved partial text remains and the response reports that the server restarted. Text checkpoints are written when tokens arrive, at most once a second, plus at stop/completion/failure. The newest uncheckpointed text can be lost in a crash. Automatic titles are best effort and may appear when the conversation list is next refreshed.
+- Single-user, single-process deployment. Closing the site does not stop inference, but the Gaia Chat server and Ollama must remain running. Server restarts, host shutdown/sleep, model failures, or the 120-second upstream inactivity timeout can interrupt a response. Jobs do not resume after a server restart: saved partial text remains and the response reports that the server restarted. Text checkpoints are written when tokens arrive, at most once a second, plus at stop/completion/failure. The newest uncheckpointed text can be lost in a crash. Automatic titles are best effort and may appear when the conversation list is next refreshed.
 - Old context is trimmed without automatic summarization. Reasoning models show an activity indicator; their private thinking output is not stored or displayed. No tool execution, web browsing, or document/RAG attachments.
 - Pulls resume via Ollama’s cached layers, rather than a native pause operation. Closing the model page pauses its active transfer. Cancellation does not purge Ollama’s partial download cache.
 - Imports are limited to 32 MB per file (exports include image base64). JSON export/import preserves conversations and attachments; appearance preferences and credentials are intentionally local.
 - Native app installation, GPU commands, and real model generation depend on the host/browser. Chromium device emulation is not a substitute for testing Safari or an actual phone.
 
-Ollama protocol reference: [official API documentation](https://docs.ollama.com/api). Gaia uses the documented chat, tags, show, pull, and delete endpoints.
+Ollama protocol reference: [official API documentation](https://docs.ollama.com/api). Gaia Chat uses the documented chat, tags, show, pull, and delete endpoints.
 
 Font license notices are in `THIRD_PARTY_NOTICES.md` and `licenses/`. Screenshots in the release were captured from the browser QA harness using simulated model responses.

@@ -26,7 +26,7 @@ async function create(page, title) {
 async function login(page) {
   await page.getByLabel('Workspace password').fill('test-password-long');
   await page.getByRole('button', { name: 'Enter your workspace' }).click();
-  await expect(page.getByLabel('Message Gaia')).toBeVisible();
+  await expect(page.getByLabel('Message Gaia Chat')).toBeVisible();
 }
 async function signout(page) {
   await sidebar(page);
@@ -46,7 +46,7 @@ test('unsent drafts survive chat switches and regeneration without browser stora
   const a = await create(page, 'Draft A');
   await create(page, 'Draft B');
   await page.reload();
-  const input = page.getByLabel('Message Gaia');
+  const input = page.getByLabel('Message Gaia Chat');
   await input.fill('private unsent new draft');
   await open(page, 'Draft A');
   await input.fill('private unsent A draft');
@@ -78,23 +78,23 @@ test('image and edit drafts return to their conversation and reload clears unsen
   await page.locator('.model-menu').getByRole('button', { name: /gemma3/ }).click();
   await expect(page.getByRole('button', { name: 'Attach images', exact: true })).toBeEnabled();
   await page.locator('.composer input[type=file]').setInputFiles({ name: 'draft.png', mimeType: 'image/png', buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aWQAAAABJRU5ErkJggg==', 'base64') });
-  await page.getByLabel('Message Gaia').fill('An image draft');
+  await page.getByLabel('Message Gaia Chat').fill('An image draft');
   await library(page);
   await page.getByRole('button', { name: 'Chat with gemma3:4b', exact: true }).click();
   await expect(page.locator('.attachment-previews img')).toBeVisible();
-  await expect(page.getByLabel('Message Gaia')).toHaveValue('An image draft');
+  await expect(page.getByLabel('Message Gaia Chat')).toHaveValue('An image draft');
   await page.getByRole('button', { name: 'Send message', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Edit and branch', exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Edit and branch', exact: true }).click();
-  await page.getByLabel('Message Gaia').fill('Edited image draft');
+  await page.getByLabel('Message Gaia Chat').fill('Edited image draft');
   await fresh(page);
   await expect(page.locator('.attachment-previews img')).toHaveCount(0);
   await open(page, 'A garden of small ideas');
-  await expect(page.getByLabel('Message Gaia')).toHaveValue('Edited image draft');
+  await expect(page.getByLabel('Message Gaia Chat')).toHaveValue('Edited image draft');
   await expect(page.locator('.edit-note')).toContainText('Editing creates a new branch');
   await expect(page.locator('.attachment-previews img')).toBeVisible();
   await page.reload();
-  await expect(page.getByLabel('Message Gaia')).toHaveValue('');
+  await expect(page.getByLabel('Message Gaia Chat')).toHaveValue('');
   await expect(page.locator('.attachment-previews img')).toHaveCount(0);
 });
 
@@ -137,13 +137,13 @@ test('first-model discovery opens directly and an offline daemon can be retried'
   await page.unroute('**/api/models');
   await page.getByRole('button', { name: 'Retry', exact: true }).click();
   await expect(page.locator('.connection-note')).toHaveCount(0);
-  await page.getByLabel('Message Gaia').fill('Ready again');
+  await page.getByLabel('Message Gaia Chat').fill('Ready again');
   await expect(page.getByRole('button', { name: 'Send message', exact: true })).toBeEnabled();
 });
 
 test('reading older messages exposes Jump to latest and resumes following the response', async ({ page }) => {
   for (let i = 0; i < 3; i++) {
-    await page.getByLabel('Message Gaia').fill('A longer conversation ' + i);
+    await page.getByLabel('Message Gaia Chat').fill('A longer conversation ' + i);
     await page.getByRole('button', { name: 'Send message', exact: true }).click();
     await expect(page.getByRole('button', { name: 'Stop generating', exact: true })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Send message', exact: true })).toBeVisible();
@@ -158,10 +158,10 @@ test('reading older messages exposes Jump to latest and resumes following the re
 
 test('a failed send keeps the draft', async ({ page }) => {
   await page.route('**/api/chats/*/generate', route => route.fulfill({ status: 502, json: { error: 'Try again shortly' } }));
-  await page.getByLabel('Message Gaia').fill('Keep this on failure');
+  await page.getByLabel('Message Gaia Chat').fill('Keep this on failure');
   await page.getByRole('button', { name: 'Send message', exact: true }).click();
   await expect(page.getByRole('alert')).toContainText('Try again shortly');
-  await expect(page.getByLabel('Message Gaia')).toHaveValue('Keep this on failure');
+  await expect(page.getByLabel('Message Gaia Chat')).toHaveValue('Keep this on failure');
   await page.unroute('**/api/chats/*/generate');
 
 });
@@ -179,6 +179,6 @@ test('a late chat read cannot restore private state after sign-out and sign-in',
   release();
   await login(page);
   await expect(page.locator('.top-title')).toHaveText('New conversation');
-  await expect(page.getByLabel('Message Gaia')).toHaveValue('');
+  await expect(page.getByLabel('Message Gaia Chat')).toHaveValue('');
   await expect(page.locator('.skeletons')).toHaveCount(0);
 });

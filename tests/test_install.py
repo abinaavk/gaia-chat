@@ -88,7 +88,7 @@ def test_occupied_port_fails_before_bootstrap(monkeypatch):
         monkeypatch.setenv("GAIA_PORT", str(s.getsockname()[1]))
         monkeypatch.setattr(sys, "argv", ["install.py"])
         monkeypatch.setattr(setup, "bootstrap", lambda _: pytest.fail("Installed dependencies on occupied port"))
-        with pytest.raises(RuntimeError, match="existing Gaia service"):
+        with pytest.raises(RuntimeError, match="existing Gaia Chat service"):
             setup.main()
 
 
@@ -272,4 +272,4 @@ def test_server_exit_is_not_reported_ready(monkeypatch, capsys):
     monkeypatch.setattr(setup, "stop", lambda _: None)
     with pytest.raises(RuntimeError, match="exited during startup"):
         setup.launch()
-    assert "Gaia is ready" not in capsys.readouterr().out
+    assert "Gaia Chat is ready" not in capsys.readouterr().out

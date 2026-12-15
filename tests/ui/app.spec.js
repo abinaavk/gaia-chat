@@ -16,7 +16,7 @@ test.beforeEach(async ({ page }) => {
   await page.goto('/');
   await page.getByLabel('Workspace password').fill('test-password-long');
   await page.getByRole('button', { name: 'Enter your workspace' }).click();
-  await expect(page.getByLabel('Message Gaia')).toBeVisible();
+  await expect(page.getByLabel('Message Gaia Chat')).toBeVisible();
   // The test fixture's database is shared across browsers; each test starts
   // with a real authenticated API cleanup instead of bypassing login in UI.
   const cs = await (await page.request.get('/api/chats')).json();
@@ -31,8 +31,8 @@ test('empty state, suggestions, settings, themes, and responsive layout', async 
   await expect(page.getByRole('dialog', { name: 'Find a conversation' })).toBeVisible();
   await page.keyboard.press('Escape');
   await page.getByRole('button', { name: /Explain something new/ }).click();
-  await expect(page.getByLabel('Message Gaia')).toHaveValue(/natural world/);
-  await page.getByLabel('Message Gaia').fill('');
+  await expect(page.getByLabel('Message Gaia Chat')).toHaveValue(/natural world/);
+  await page.getByLabel('Message Gaia Chat').fill('');
   await page.getByRole('button', { name: 'Conversation settings', exact: true }).click();
   await page.getByLabel('System prompt').fill('Keep it thoughtful and concise.');
   await page.getByLabel('Context window').selectOption('4096');
@@ -57,7 +57,7 @@ test('empty state, suggestions, settings, themes, and responsive layout', async 
 });
 
 test('stream markdown, edit branches, regenerate, rename, search, and export', async ({ page }, info) => {
-  const input = page.getByLabel('Message Gaia');
+  const input = page.getByLabel('Message Gaia Chat');
   await input.fill('Help me make room for a new creative habit.');
   await page.getByRole('button', { name: 'Send message', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Stop generating', exact: true })).toBeVisible();
@@ -116,7 +116,7 @@ test('model library, device fit, vision attachments, and discovery', async ({ pa
 });
 
 test('Stop cancels generation and preserves partial turn', async ({ page }) => {
-  await page.getByLabel('Message Gaia').fill('slow test');
+  await page.getByLabel('Message Gaia Chat').fill('slow test');
   await page.getByRole('button', { name: 'Send message', exact: true }).click();
   await page.getByRole('button', { name: 'Stop generating', exact: true }).click();
   await finish(page);

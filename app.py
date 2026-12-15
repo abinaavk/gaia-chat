@@ -1,4 +1,4 @@
-"""Gaia's only network boundary. The browser never speaks to Ollama directly."""
+"""Gaia Chat's only network boundary. The browser never speaks to Ollama directly."""
 import base64
 import binascii
 import http.client
@@ -83,7 +83,7 @@ def failure(e):
         return "ollama_error", str(e)[:1200]
     if isinstance(e, (OSError, http.client.HTTPException)):
         return "connection_lost", "The connection to Ollama was interrupted. Check that Ollama is running and the model fits in memory."
-    return "generation_error", "Gaia could not complete this response. Check the server logs, then regenerate it."
+    return "generation_error", "Gaia Chat could not complete this response. Check the server logs, then regenerate it."
 
 
 def create_app(cfg=None):
@@ -148,7 +148,7 @@ def create_app(cfg=None):
             if col not in cols:
                 c.execute("ALTER TABLE messages ADD COLUMN " + col + " TEXT NOT NULL DEFAULT ''")
         c.execute("UPDATE messages SET status='error',error_code='server_restart',error=? WHERE status='streaming'",
-                  ("The Gaia server restarted before this response completed. Regenerate to try again.",))
+                  ("The Gaia Chat server restarted before this response completed. Regenerate to try again.",))
 
     @app.teardown_appcontext
     def close(_):

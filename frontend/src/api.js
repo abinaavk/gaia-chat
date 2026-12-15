@@ -3,7 +3,7 @@ export async function api(path, opts = {}) {
   try {
     r = await fetch('/api' + path, { ...opts, headers: { 'Content-Type': 'application/json', 'X-Request': 'Gaia', ...opts.headers }, credentials: 'same-origin' });
   } catch {
-    throw new Error('Gaia is offline. Reconnect to your server to continue.');
+    throw new Error('Gaia Chat is offline. Reconnect to your server to continue.');
   }
   const v = await r.json().catch(() => ({}));
   if (!r.ok) {
